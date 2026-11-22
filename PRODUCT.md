@@ -34,3 +34,6 @@ User selected editorial option A, dark and normal modes; upload and image previe
 
 ## Package Manager
 Use pnpm exclusively for dependency installation, development, build, and tests (explicit user requirement).
+
+## Current CNN export (supersedes CIFAKE CNN)
+User supplied real-o-ia-shutterstock-cnn.zip. CNN now uses Shutterstock dataset v4, 128×128 RGB, REAL=0/FAKE=1, threshold 0.5. Confirmed preprocessing: EXIF orientation, white alpha compositing, centered NEAREST over whole image without cropping/padding, float32 in [0,1]. Original CIFAKE k-means stays hidden and independent at 32×32; its metrics/parity are preserved separately. Keep format B and both themes. Included training notebook remains the original CIFAKE notebook.
