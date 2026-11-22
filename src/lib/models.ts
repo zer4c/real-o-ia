@@ -18,7 +18,7 @@ export type LoadedModels = { cnn: Resource<LayersModel>; kmeans: Resource<KMeans
 const base = `${import.meta.env.BASE_URL}models/`;
 
 async function fetchJSON(name: string): Promise<unknown> {
-  const response = await fetch(`${base}${name}`);
+  const response = await fetch(`${base}${name}`, { cache: 'no-store' });
   if (!response.ok) throw new Error(`Falta models/${name}. Instala la exportación de Colab y recarga la página.`);
   try { return await response.json(); }
   catch { throw new Error(`No se pudo leer models/${name}. Instala la exportación de Colab y recarga la página.`); }
@@ -53,7 +53,10 @@ export async function loadModels(): Promise<LoadedModels> {
       }
       const tf = await import('@tensorflow/tfjs');
       await tf.ready();
-      const model = await tf.loadLayersModel(`${base}cnn/model.json`);
+      // Replaced exports keep the same filenames: bypass cached manifests and weights.
+      const model = await tf.loadLayersModel(tf.io.browserHTTPRequest(`${base}cnn/model.json`, {
+        requestInit: { cache: 'no-store' },
+      }));
       try { getCNNInputSize(model); } catch (error) {
         model.dispose();
         throw error;
@@ -67,6 +70,12 @@ export async function loadModels(): Promise<LoadedModels> {
     resource(async () => validateKMeans(await fetchJSON('kmeans.json'))),
     resource(async () => validateMetrics(await fetchJSON('metrics.json'))),
   ]);
+  if (cnn.value && metrics.value?.input_size !== undefined &&
+      getCNNInputSize(cnn.value) !== metrics.value.input_size) {
+    cnn.value.dispose();
+    cnn.value = null;
+    cnn.error = 'La CNN y sus métricas pertenecen a exportaciones distintas. Actualiza todos los archivos del modelo y recarga la página.';
+  }
   return { cnn, kmeans, metrics };
 }
 export function getCNNInputSize(model: LayersModel): number {
