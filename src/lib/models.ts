@@ -9,7 +9,8 @@ export type ClassificationMetrics = {
 export type Metrics = {
   schema_version: number; dataset: string; labels: string[];
   train_size: number; validation_size: number; test_size: number;
-  cnn: ClassificationMetrics; kmeans: ClassificationMetrics;
+  cnn: ClassificationMetrics; kmeans?: ClassificationMetrics;
+  input_size?: number; threshold?: number;
 };
 export type Prediction = { label: Label; milliseconds: number; score?: number; cluster?: number; distances?: number[] };
 export type Resource<T> = { value: T | null; error: string | null };
@@ -25,11 +26,15 @@ async function fetchJSON(name: string): Promise<unknown> {
 function validateMetrics(value: unknown): Metrics {
   const m = value as Metrics;
   const valid = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
-  if (!m || m.schema_version !== 1 || m.dataset !== 'CIFAKE' || !Array.isArray(m.labels) ||
+  const validClassification = (v: ClassificationMetrics | undefined) => v && [v.accuracy,v.precision,v.recall,v.f1].every(valid);
+  if (!m || m.schema_version !== 1 || typeof m.dataset !== 'string' || !m.dataset.trim() || !Array.isArray(m.labels) ||
       m.labels.join(',') !== 'REAL,FAKE' || ![m.train_size,m.validation_size,m.test_size].every(n => Number.isInteger(n) && n > 0) ||
-      ![m.cnn,m.kmeans].every(v => v && [v.accuracy,v.precision,v.recall,v.f1].every(valid)) ||
-      typeof m.kmeans.ari !== 'number' || !Number.isFinite(m.kmeans.ari) || m.kmeans.ari < -1 || m.kmeans.ari > 1 ||
-      !(m.kmeans.silhouette === null || (typeof m.kmeans.silhouette === 'number' && Number.isFinite(m.kmeans.silhouette) && Math.abs(m.kmeans.silhouette) <= 1))) {
+      !validClassification(m.cnn) ||
+      (m.input_size !== undefined && (!Number.isInteger(m.input_size) || m.input_size < 1 || m.input_size > 1024)) ||
+      (m.threshold !== undefined && m.threshold !== 0.5) ||
+      (m.kmeans !== undefined && (!validClassification(m.kmeans) ||
+        typeof m.kmeans.ari !== 'number' || !Number.isFinite(m.kmeans.ari) || m.kmeans.ari < -1 || m.kmeans.ari > 1 ||
+        !(m.kmeans.silhouette === null || (typeof m.kmeans.silhouette === 'number' && Number.isFinite(m.kmeans.silhouette) && Math.abs(m.kmeans.silhouette) <= 1))))) {
     throw new Error('Las métricas no tienen el formato esperado. Vuelve a exportarlas desde Colab.');
   }
   return m;
@@ -49,11 +54,13 @@ export async function loadModels(): Promise<LoadedModels> {
       const tf = await import('@tensorflow/tfjs');
       await tf.ready();
       const model = await tf.loadLayersModel(`${base}cnn/model.json`);
-      const shape = model.inputs[0].shape;
-      if (model.inputs.length !== 1 || shape.length !== 4 || shape[1] !== 32 || shape[2] !== 32 || shape[3] !== 3 ||
-          model.outputs.length !== 1 || model.outputs[0].shape.at(-1) !== 1) {
+      try { getCNNInputSize(model); } catch (error) {
         model.dispose();
-        throw new Error('La CNN debe recibir 32 × 32 × 3 y devolver un puntaje.');
+        throw error;
+      }
+      if (model.outputs.length !== 1 || model.outputs[0].shape.at(-1) !== 1) {
+        model.dispose();
+        throw new Error('La CNN debe devolver un único puntaje.');
       }
       return model;
     }),
@@ -62,10 +69,21 @@ export async function loadModels(): Promise<LoadedModels> {
   ]);
   return { cnn, kmeans, metrics };
 }
+export function getCNNInputSize(model: LayersModel): number {
+  const shape = model.inputs[0]?.shape;
+  const size = shape?.[1];
+  if (model.inputs.length !== 1 || !shape || shape.length !== 4 || typeof size !== 'number' ||
+      !Number.isInteger(size) || size < 1 || size > 1024 || shape[2] !== size || shape[3] !== 3) {
+    throw new Error('La CNN debe recibir una imagen RGB cuadrada de tamaño fijo.');
+  }
+  return size;
+}
 export async function predictCNN(rgb: Float32Array, model: LayersModel): Promise<Prediction> {
   const tf = await import('@tensorflow/tfjs');
   const start = performance.now();
-  const input = tf.tensor4d(rgb, [1,32,32,3]);
+  const size = getCNNInputSize(model);
+  if (rgb.length !== size * size * 3) throw new Error(`La CNN requiere una entrada de ${size} × ${size}.`);
+  const input = tf.tensor4d(rgb, [1,size,size,3]);
   let output: ReturnType<LayersModel['predict']> | undefined;
   try {
     output = model.predict(input);

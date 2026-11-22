@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { prepareImage, type PreparedImage } from './lib/image';
-import { loadModels, predictCNN, predictClustering, type LoadedModels, type Prediction } from './lib/models';
+import { loadModels, getCNNInputSize, predictCNN, predictClustering, type LoadedModels, type Prediction } from './lib/models';
 
 type Theme = 'dark' | 'light';
 type ImageSelection = PreparedImage & { file: File; url: string };
@@ -79,10 +79,13 @@ export default function App() {
   const version = useRef(0);
   const originalURL = useRef<string | null>(null);
   const loaded = useRef<LoadedModels | null>(null);
+  const modelTask = useRef<Promise<LoadedModels> | null>(null);
 
   useEffect(() => {
     let active = true;
-    void loadModels().then(result => {
+    const task = loadModels();
+    modelTask.current = task;
+    void task.then(result => {
       if (!active) { result.cnn.value?.dispose(); return; }
       loaded.current = result;
       setModels(result);
@@ -107,15 +110,18 @@ export default function App() {
     const request = version.current;
     let timer: number | undefined;
     setCNN(emptyResult()); setKmeans(emptyResult());
-    if (models.kmeans.value) {
+    if (SHOW_KMEANS && models.kmeans.value) {
       setKMBusy(true);
       // Allow the browser to paint the new preview before inference.
       const artifact = models.kmeans.value;
-      timer = window.setTimeout(() => {
+      timer = window.setTimeout(async () => {
         if (!active || request !== version.current) return;
-        try { setKmeans({ value: predictClustering(selection.rgb, artifact), error: null }); }
-        catch (e) { setKmeans({ value: null, error: message(e) }); }
-        finally { setKMBusy(false); }
+        try {
+          const input = selection.inputSize === artifact.input_size ? selection : await prepareImage(selection.file, artifact.input_size);
+          if (active && request === version.current) setKmeans({ value: predictClustering(input.rgb, artifact), error: null });
+        }
+        catch (e) { if (active && request === version.current) setKmeans({ value: null, error: message(e) }); }
+        finally { if (active && request === version.current) setKMBusy(false); }
       }, 0);
     }
     if (models.cnn.value) {
@@ -136,7 +142,10 @@ export default function App() {
     setSelection(null); setCNN(emptyResult()); setKmeans(emptyResult()); setCNNBusy(false); setKMBusy(false);
     if (originalURL.current) { URL.revokeObjectURL(originalURL.current); originalURL.current = null; }
     try {
-      const image = await prepareImage(file);
+      const currentModels = loaded.current ?? await modelTask.current;
+      if (request !== version.current) return;
+      const size = currentModels?.cnn.value ? getCNNInputSize(currentModels.cnn.value) : currentModels?.metrics.value?.input_size ?? 128;
+      const image = await prepareImage(file, size);
       if (request !== version.current) return;
       const url = URL.createObjectURL(file);
       originalURL.current = url;
@@ -154,6 +163,7 @@ export default function App() {
   const agreement = cnn.value && kmeans.value ? cnn.value.label === kmeans.value.label : null;
   const agreementText = agreement === true ? 'Ambos modelos coinciden' : agreement === false ? 'Los modelos no coinciden'
     : preparing || cnnBusy || kmBusy ? 'Analizando la imagen' : selection ? 'Esperando ambos resultados' : 'Esperando una imagen';
+  const inputSize = selection?.inputSize ?? (models?.cnn.value ? getCNNInputSize(models.cnn.value) : models?.metrics.value?.input_size ?? 128);
   const missing = models && (!models.cnn.value || (SHOW_KMEANS && !models.kmeans.value));
 
   return <>
@@ -182,9 +192,9 @@ export default function App() {
         <div className="image-bottom">
           <div className="input-preview">
             <div className="thumbnail" aria-label="Vista de la entrada del modelo">
-              {selection ? <img src={selection.preview} alt="Entrada de 32 por 32 píxeles que reciben ambos modelos" /> : <Icon name="image" />}
+              {selection ? <img src={selection.preview} alt={`Entrada de ${inputSize} por ${inputSize} píxeles de la CNN`} /> : <Icon name="image" />}
             </div>
-            <div className="preview-label"><p>Entrada del modelo <span>· 32 × 32</span></p>
+            <div className="preview-label"><p>Entrada del modelo <span>· {inputSize} × {inputSize}</span></p>
               {selection && <span className="file-name" title={selection.file.name}>{selection.file.name}</span>}
             </div>
           </div>
