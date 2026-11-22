@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { prepareImage, type PreparedImage } from './lib/image';
 import { loadModels, getCNNInputSize, predictCNN, predictClustering, type LoadedModels, type Prediction } from './lib/models';
@@ -135,7 +135,7 @@ export default function App() {
     return () => { active = false; window.clearTimeout(timer); };
   }, [selection, models]);
 
-  async function selectFile(file?: File) {
+  const selectFile = useCallback(async (file?: File) => {
     if (!file) return;
     const request = ++version.current;
     setPreparing(true); setError(null); setDragging(false);
@@ -152,7 +152,28 @@ export default function App() {
       setSelection({ ...image, file, url });
     } catch (e) { if (request === version.current) setError(message(e)); }
     finally { if (request === version.current) setPreparing(false); }
-  }
+  }, []);
+
+  useEffect(() => {
+    function pasteImage(event: ClipboardEvent) {
+      if (event.defaultPrevented) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      const images = Array.from(event.clipboardData?.items ?? [])
+        .filter(item => item.kind === 'file' && item.type.startsWith('image/'));
+      if (images.length === 0) return;
+      event.preventDefault();
+      if (images.length > 1) {
+        setError('Pega una sola imagen para analizarla.');
+        return;
+      }
+      const file = images[0].getAsFile();
+      if (file) void selectFile(file);
+      else setError('No se pudo leer la imagen del portapapeles. Prueba con Subir imagen.');
+    }
+    document.addEventListener('paste', pasteImage);
+    return () => document.removeEventListener('paste', pasteImage);
+  }, [selectFile]);
   function clear() {
     version.current++;
     setSelection(null); setCNN(emptyResult()); setKmeans(emptyResult()); setError(null);
@@ -185,7 +206,7 @@ export default function App() {
           {selection ? <img className="original-image" src={selection.url} alt={`Imagen seleccionada: ${selection.file.name}`} /> : <span className="dropzone-content">
             <Icon name="image" className="image-icon" />
             <span className="upload-prompt">{preparing ? 'Preparando imagen…' : dragging ? 'Suelta aquí tu imagen' : 'Sube una imagen para comenzar'}</span>
-            <span className="upload-hint">JPG, PNG o WebP · hasta 15 MB</span>
+            <span className="upload-hint">JPG, PNG o WebP · hasta 15 MB<br />También puedes pegar una imagen con Ctrl+V o Cmd+V.</span>
           </span>}
         </button>
         {error && <p className="inline-error upload-error" role="alert">{error}</p>}

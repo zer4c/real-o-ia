@@ -13,7 +13,7 @@ pnpm dev
 
 Abre la URL local que imprime Vite. La pantalla usa el formato B, inicia en modo oscuro y permite cambiar al modo claro. Primero aparece la carga de imagen y la entrada de 128 × 128; debajo, la tabla de la CNN. El panel de k-means y el acuerdo permanecen ocultos mediante `SHOW_KMEANS = false`, conservando su implementación.
 
-Sube o arrastra una sola imagen JPG, PNG o WebP (hasta 15 MB y 40 megapíxeles). El análisis comienza automáticamente. `Limpiar` descarta la imagen y sus resultados; las métricas generales del test permanecen.
+Sube, arrastra o pega con Ctrl+V / Cmd+V una sola imagen JPG, PNG o WebP (hasta 15 MB y 40 megapíxeles). El análisis comienza automáticamente. `Limpiar` descarta la imagen y sus resultados; las métricas generales del test permanecen.
 
 ## Modelos incluidos
 
