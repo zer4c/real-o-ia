@@ -8,12 +8,18 @@ import { extractFeatures, predictKMeans, validateKMeans } from '../src/lib/featu
 const root = resolve('public/models');
 const json = async name => JSON.parse(await readFile(resolve(root, name), 'utf8'));
 const parity = await json('parity.json');
-const km = validateKMeans(await json('kmeans.json'));
+const size = parity.input_size ?? 32;
+assert.ok(Number.isInteger(size) && size > 0 && size <= 1024);
+assert.equal(parity.rgb.length, size * size * 3);
 const rgb = Float32Array.from(parity.rgb, v => v / 255);
-const features = extractFeatures(rgb);
-const result = predictKMeans(rgb, km);
-const featureError = Math.max(...features.map((v, i) => Math.abs(v - parity.features[i])));
-const distanceError = Math.max(...result.distances.map((v, i) => Math.abs(v - parity.distances[i])));
+// Preserve a separate reference for the independent, unchanged CIFAKE model.
+const kmParity = 'features' in parity ? parity : await json('kmeans-parity.json');
+const km = validateKMeans(await json('kmeans.json'));
+const kmRGB = Float32Array.from(kmParity.rgb, v => v / 255);
+const features = extractFeatures(kmRGB);
+const result = predictKMeans(kmRGB, km);
+const featureError = Math.max(...features.map((v, i) => Math.abs(v - kmParity.features[i])));
+const distanceError = Math.max(...result.distances.map((v, i) => Math.abs(v - kmParity.distances[i])));
 assert.ok(featureError < 1e-8, `Feature mismatch: ${featureError}`);
 assert.ok(distanceError < 1e-6, `Distance mismatch: ${distanceError}`);
 
@@ -34,12 +40,13 @@ const model = await tf.loadLayersModel(tf.io.fromMemory({
   weightSpecs: specs,
   weightData: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
 }));
-const input = tf.tensor4d(rgb, [1, 32, 32, 3]);
+assert.deepEqual(model.inputs[0].shape, [null, size, size, 3]);
+const input = tf.tensor4d(rgb, [1, size, size, 3]);
 const output = model.predict(input);
 const score = (await output.data())[0];
 const cnnError = Math.abs(score - parity.cnn_score);
 assert.ok(cnnError < 1e-4, `CNN score mismatch: ${cnnError}`);
 input.dispose(); output.dispose(); model.dispose();
-console.log(JSON.stringify({ featureMaxError: featureError, distanceMaxError: distanceError,
+console.log(JSON.stringify({ cnnInputSize: size, featureMaxError: featureError, distanceMaxError: distanceError,
   cnnScore: score, colabCnnScore: parity.cnn_score, cnnAbsoluteError: cnnError,
   kmeansCluster: result.cluster, kmeansLabel: result.label, remainingTensors: tf.memory().numTensors }, null, 2));
