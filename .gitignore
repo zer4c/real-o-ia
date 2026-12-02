@@ -9,3 +9,5 @@ __pycache__/
 .pnpm-store/
 .pnpm-cache/
 *.tsbuildinfo
+
+.venv/
