@@ -1,6 +1,6 @@
 # Real o IA
 
-Prototipo académico de clasificación REAL/FAKE. Actualmente muestra una CNN entrenada sobre Shutterstock; conserva por separado el modelo k-means original de CIFAKE. La inferencia ocurre en el navegador; no requiere backend ni sube imágenes a un servidor.
+Prototipo académico de clasificación REAL/FAKE. La CNN se ejecuta en el navegador y k-means usa el predictor Python de la nueva exportación.
 
 ## Ejecutar
 
@@ -11,13 +11,25 @@ pnpm install
 pnpm dev
 ```
 
-Abre la URL local que imprime Vite. La pantalla usa el formato B, inicia en modo oscuro y permite cambiar al modo claro. Primero aparece la carga de imagen y la entrada de 128 × 128; debajo, la tabla de la CNN. El panel de k-means y el acuerdo permanecen ocultos mediante `SHOW_KMEANS = false`, conservando su implementación.
+Abre la URL local que imprime Vite. La pantalla muestra la entrada de la CNN de 128 × 128 y las predicciones de ambos modelos.
 
 Sube, arrastra o pega con Ctrl+V / Cmd+V una sola imagen JPG, PNG o WebP (hasta 15 MB y 40 megapíxeles). El análisis comienza automáticamente. `Limpiar` descarta la imagen y sus resultados; las métricas generales del test permanecen.
 
+## Servir k-means
+
+En otra terminal, con Python 3.11 o 3.12:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r server/requirements.txt
+.venv/bin/python server/kmeans_api.py
+```
+
+Vite redirige `/api/kmeans` a `127.0.0.1:8000` en desarrollo y en `pnpm preview`. En producción, configura la misma ruta en el proxy del sitio, conserva el método POST y permite imágenes de hasta 15 MB. Usa solo el archivo joblib de la exportación confiable. El servicio procesa la imagen en un directorio temporal y lo elimina al terminar.
+
 ## Modelos incluidos
 
-La CNN actual se extrajo de `real-o-ia-shutterstock-cnn.zip` a `public/models/`. El modelo k-means se conserva de la exportación anterior `real-o-ia-models.zip`. Los ZIP originales se conservan y no son necesarios para servir la aplicación.
+La CNN actual se extrajo de `real-o-ia-shutterstock-cnn.zip`. El predictor activo de k-means y sus archivos provienen de `modelo_kmeans_deploy.zip` y se encuentran en `server/kmeans/`. Los archivos de k-means en `public/models/` son la exportación anterior de CIFAKE.
 
 | Archivo | Contenido |
 | --- | --- |
@@ -45,13 +57,13 @@ Se verificaron la compilación, las pruebas de características y la paridad num
 
 ## Interpretar los resultados
 
-Accuracy y F1 son métricas del **test**, no de la imagen subida. F1 se calcula para FAKE. El puntaje FAKE de la CNN usa umbral 0.5 y no es una probabilidad calibrada. La distancia de k-means es euclídea al centroide asignado, después de escalar las 35 características manuales. Las etiquetas REAL/FAKE de los grupos se asociaron después del ajuste usando únicamente entrenamiento. La coincidencia entre modelos no demuestra autenticidad.
+Accuracy y F1 son métricas del test de la CNN. El puntaje FAKE de k-means se calcula a partir de las distancias a los centroides. La coincidencia entre modelos no demuestra autenticidad.
 
 La CNN actual corresponde a `shreyasraghav/shutterstock-dataset-for-ai-vs-human-gen-image`, versión 4. Su exportación registra 63 958 imágenes de entrenamiento, 7 996 de validación y 7 996 de test. Accuracy **99,5248 %**, F1 **0,99524** y ROC AUC **0,99985**. El test es un fold reservado de `train.csv`; el registro agrupa pares adyacentes del manifiesto y entradas RGB idénticas de 128 px. Estos datos proceden de la exportación del usuario; el asistente no ejecutó el entrenamiento.
 
-El k-means conservado corresponde a CIFAKE y obtuvo **52,685 %** de accuracy sobre su test de 20 000 imágenes. Sus métricas están en `kmeans-metrics.json`, no en las métricas de la nueva CNN. Los porcentajes de estos dos modelos no representan una comparación sobre un mismo test. Las métricas de la CNN tampoco establecen detección general de otros generadores o distribuciones.
+El ZIP nuevo de k-means no incluye métricas de test. La tabla muestra su predicción y puntaje. Las métricas de la CNN tampoco establecen detección general de otros generadores o distribuciones.
 
-La entrada de la CNN es RGB de **128 × 128**, con orientación EXIF aplicada y transparencia compuesta sobre blanco. Se redimensiona toda la imagen sin recorte ni márgenes, muestreando centros con NEAREST, y se normaliza a float32 en [0,1]. El tamaño se lee del modelo; la vista previa muestra su entrada real. El modelo k-means conserva su entrada original de 32 × 32 y sus parámetros independientes. Antes de volver a mostrarlo, cargar sus métricas por separado de las de Shutterstock.
+La entrada de la CNN es RGB de **128 × 128**, con orientación EXIF aplicada y transparencia compuesta sobre blanco. Se redimensiona toda la imagen sin recorte ni márgenes, muestreando centros con NEAREST, y se normaliza a float32 en [0,1]. El tamaño se lee del modelo; la vista previa muestra su entrada real. El predictor de k-means prepara sus propias vistas de 32 × 32 con OpenCV.
 
 El notebook conserva un representante por duplicado byte a byte del train oficial y excluye de entrenamiento archivos idénticos presentes en test, sin consultar etiquetas de test. Después realiza la partición estratificada train/validación. El test oficial permanece intacto. Los recuentos de limpieza están en `split_audit`; SHA-256 no detecta casi duplicados ni imágenes recodificadas.
 
