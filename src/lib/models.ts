@@ -109,3 +109,29 @@ export function predictClustering(rgb: Float32Array, artifact: KMeansArtifact): 
   const start = performance.now();
   return { ...predictKMeans(rgb, artifact), milliseconds: performance.now() - start };
 }
+
+export async function predictKMeansImage(file: File, signal: AbortSignal): Promise<Prediction> {
+  const start = performance.now();
+  let response: Response;
+  try {
+    response = await fetch('/api/kmeans', {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': file.type },
+      signal,
+    });
+  } catch {
+    throw new Error('No se pudo conectar con el servicio de k-means.');
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(result?.error ?? 'El servicio de k-means no está disponible.');
+  }
+  const score = result?.probabilidad_ia;
+  const label = result?.prediccion;
+  if ((label !== 'REAL' && label !== 'FAKE') || !Number.isFinite(score) || score < 0 || score > 100) {
+    throw new Error('El servicio de k-means devolvió un resultado inválido.');
+  }
+  return { label, score: score / 100, milliseconds: performance.now() - start };
+}

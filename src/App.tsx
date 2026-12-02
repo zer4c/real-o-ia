@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { prepareImage, type PreparedImage } from './lib/image';
-import { loadModels, getCNNInputSize, predictCNN, predictClustering, type LoadedModels, type Prediction } from './lib/models';
+import { loadModels, getCNNInputSize, predictCNN, predictKMeansImage, type LoadedModels, type Prediction } from './lib/models';
 
 type Theme = 'dark' | 'light';
 type ImageSelection = PreparedImage & { file: File; url: string };
 type Result = { value: Prediction | null; error: string | null };
 // Presentation only: keep k-means available for restoring the comparison.
-const SHOW_KMEANS = false;
+const SHOW_KMEANS = true;
 const emptyResult = (): Result => ({ value: null, error: null });
 const percent = (n?: number) => n === undefined ? '—' : `${(n * 100).toFixed(1)} %`;
 const decimal = (n?: number) => n === undefined ? '—' : n.toFixed(3);
@@ -49,13 +49,12 @@ function ModelColumn({ kind, result, metrics, loading, busy, unavailable }: {
         <tr className="prediction-row"><th scope="row">Predicción</th>
           <td className={`prediction ${prediction ? prediction.label.toLowerCase() : 'pending'}`} aria-live="polite">{status}</td>
         </tr>
-        <Metric name="Accuracy" value={loading ? '…' : percent(modelMetrics?.accuracy)} title="Exactitud del modelo en el conjunto de test; no corresponde a esta imagen." />
-        <Metric name="F1" value={loading ? '…' : decimal(modelMetrics?.f1)} title="F1 de la clase FAKE en el conjunto de test." />
+        {isCNN && <Metric name="Accuracy" value={loading ? '…' : percent(modelMetrics?.accuracy)} title="Exactitud del modelo en el conjunto de test; no corresponde a esta imagen." />}
+        {isCNN && <Metric name="F1" value={loading ? '…' : decimal(modelMetrics?.f1)} title="F1 de la clase FAKE en el conjunto de test." />}
         <tr className="detail-row"><th scope="row">Detalle</th><td>
-          {isCNN ? <span title="Salida sin calibrar de la CNN; umbral de clasificación: 0.5.">Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span></span> : <>
-            <span title="Grupo asociado a REAL/FAKE usando etiquetas de entrenamiento.">Grupo <span className="detail-value">{prediction?.cluster === undefined ? '—' : `${prediction.cluster} · ${prediction.label}`}</span></span>
-            <span title="Distancia euclídea al centroide; no es una probabilidad.">Distancia <span className="detail-value">{prediction?.distances ? decimal(prediction.distances[prediction.cluster!]) : '—'}</span></span>
-          </>}
+          {isCNN ? <span title="Salida sin calibrar de la CNN; umbral de clasificación: 0.5.">Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span></span> : <span title="Puntaje calculado con las distancias a los centroides.">
+            Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span>
+          </span>}
         </td></tr>
       </tbody>
     </table>
@@ -110,15 +109,15 @@ export default function App() {
     const request = version.current;
     let timer: number | undefined;
     setCNN(emptyResult()); setKmeans(emptyResult());
-    if (SHOW_KMEANS && models.kmeans.value) {
+    const controller = new AbortController();
+    if (SHOW_KMEANS) {
       setKMBusy(true);
       // Allow the browser to paint the new preview before inference.
-      const artifact = models.kmeans.value;
       timer = window.setTimeout(async () => {
         if (!active || request !== version.current) return;
         try {
-          const input = selection.inputSize === artifact.input_size ? selection : await prepareImage(selection.file, artifact.input_size);
-          if (active && request === version.current) setKmeans({ value: predictClustering(input.rgb, artifact), error: null });
+          const value = await predictKMeansImage(selection.file, controller.signal);
+          if (active && request === version.current) setKmeans({ value, error: null });
         }
         catch (e) { if (active && request === version.current) setKmeans({ value: null, error: message(e) }); }
         finally { if (active && request === version.current) setKMBusy(false); }
@@ -132,7 +131,7 @@ export default function App() {
         if (active && request === version.current) setCNN({ value: null, error: message(e) });
       }).finally(() => { if (active && request === version.current) setCNNBusy(false); });
     }
-    return () => { active = false; window.clearTimeout(timer); };
+    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
   }, [selection, models]);
 
   const selectFile = useCallback(async (file?: File) => {
@@ -185,7 +184,7 @@ export default function App() {
   const agreementText = agreement === true ? 'Ambos modelos coinciden' : agreement === false ? 'Los modelos no coinciden'
     : preparing || cnnBusy || kmBusy ? 'Analizando la imagen' : selection ? 'Esperando ambos resultados' : 'Esperando una imagen';
   const inputSize = selection?.inputSize ?? (models?.cnn.value ? getCNNInputSize(models.cnn.value) : models?.metrics.value?.input_size ?? 128);
-  const missing = models && (!models.cnn.value || (SHOW_KMEANS && !models.kmeans.value));
+  const missing = models && !models.cnn.value;
 
   return <>
     <header className="topbar"><div className="topbar-inner">
@@ -209,6 +208,7 @@ export default function App() {
             <span className="upload-hint">JPG, PNG o WebP · hasta 15 MB<br />También puedes pegar una imagen con Ctrl+V o Cmd+V.</span>
           </span>}
         </button>
+        <p className="resource-note upload-error">Para obtener la predicción de k-means, la imagen se envía al servidor de esta aplicación.</p>
         {error && <p className="inline-error upload-error" role="alert">{error}</p>}
         <div className="image-bottom">
           <div className="input-preview">
@@ -228,7 +228,7 @@ export default function App() {
       <section className="comparison" aria-label={SHOW_KMEANS ? 'Comparación de modelos' : 'Resultado de la red convolucional'}>
         <div className={`model-grid${SHOW_KMEANS ? '' : ' single-model'}`}>
           <ModelColumn kind="cnn" result={cnn} metrics={models?.metrics.value ?? null} loading={!models} busy={cnnBusy} unavailable={!!models && !models.cnn.value} />
-          {SHOW_KMEANS && <ModelColumn kind="kmeans" result={kmeans} metrics={models?.metrics.value ?? null} loading={!models} busy={kmBusy} unavailable={!!models && !models.kmeans.value} />}
+          {SHOW_KMEANS && <ModelColumn kind="kmeans" result={kmeans} metrics={null} loading={false} busy={kmBusy} unavailable={false} />}
         </div>
         {SHOW_KMEANS && <div className={`agreement ${agreement === null ? '' : agreement ? 'matches' : 'differs'}`} role="status" aria-live="polite">
           <h2>Acuerdo entre modelos</h2><p>{agreementText}</p>
