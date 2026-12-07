@@ -135,7 +135,6 @@ export default function App() {
     : labels.includes('INDETERMINADO') ? 'DBSCAN devolvió un resultado indeterminado'
     : kinds.some(kind => results[kind]?.busy) ? 'Analizando imagen…'
     : selection ? 'No hay resultados de los tres modelos' : 'Esperando una imagen';
-  const preview = results.cnn?.value?.preview;
 
   return <>
     <header className="topbar"><div className="topbar-inner">
@@ -159,17 +158,8 @@ export default function App() {
             <span className="upload-hint">JPG, PNG o WebP · hasta 15 MB<br />También puedes pegar una imagen con Ctrl+V o Cmd+V.</span>
           </span>}
         </button>
-        <p className="resource-note upload-error">La imagen se envía al servidor de esta aplicación para el análisis.</p>
         {error && <p className="inline-error upload-error" role="alert">{error}</p>}
         <div className="image-bottom">
-          <div className="input-preview">
-            <div className="thumbnail" aria-label="Vista de la entrada del modelo">
-              {preview ? <img src={preview} alt="Entrada de 256 por 256 píxeles de la CNN" /> : <Icon name="image" />}
-            </div>
-            <div className="preview-label"><p>Entrada de la CNN <span>· 256 × 256</span></p>
-              {selection && <span className="file-name" title={selection.file.name}>{selection.file.name}</span>}
-            </div>
-          </div>
           <div className="image-actions">
             <button className="button primary" type="button" onClick={() => fileInput.current?.click()}><Icon name="upload" />Subir imagen</button>
             <button className="button secondary" type="button" onClick={clear} disabled={!selection && !error}><Icon name="clear" />Limpiar</button>
