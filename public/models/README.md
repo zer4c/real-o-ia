@@ -1,3 +1,5 @@
+> Exportaciones históricas. Los modelos activos se cargan desde `server/`.
+
 # Modelos de inferencia
 
 CNN actual: `real-o-ia-shutterstock-cnn.zip`, proporcionado por el usuario. Entrada RGB de 128 × 128, REAL=0 / FAKE=1, umbral 0.5.

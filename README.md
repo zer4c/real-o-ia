@@ -1,85 +1,39 @@
 # Real o IA
 
-Prototipo académico de clasificación REAL/FAKE. La CNN se ejecuta en el navegador y k-means usa el predictor Python de la nueva exportación.
+Compara las predicciones de una CNN, k-means y DBSCAN. Los tres modelos procesan las imágenes en el servicio Python.
 
-## Ejecutar
+## Ejecutar localmente
 
-Requiere Node.js 22.18 o superior y pnpm. Usar **pnpm exclusivamente**.
+Usa Node.js 22.18 o superior, pnpm y Python 3.13. Desde la raíz del repo:
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/python -m pip install -r server/requirements.txt
+.venv/bin/python server/kmeans_api.py
+```
+
+En otra terminal:
 
 ```sh
 pnpm install
 pnpm dev
 ```
 
-Abre la URL local que imprime Vite. La pantalla muestra la entrada de la CNN de 128 × 128 y las predicciones de ambos modelos.
+Abre la URL de Vite. Sube, arrastra o pega una imagen JPG, PNG o WebP de hasta 15 MB. La página muestra la entrada de 256 × 256 que recibió la CNN y las tres predicciones. El servicio procesa los archivos en directorios temporales.
 
-Sube, arrastra o pega con Ctrl+V / Cmd+V una sola imagen JPG, PNG o WebP (hasta 15 MB y 40 megapíxeles). El análisis comienza automáticamente. `Limpiar` descarta la imagen y sus resultados; las métricas generales del test permanecen.
+En producción, ejecuta el servicio Python y redirige `POST /api/cnn`, `POST /api/kmeans` y `POST /api/dbscan` a `127.0.0.1:8000` desde el servidor que sirve `dist/`. Vite usa ese proxy en desarrollo y en `pnpm preview`.
 
-## Servir k-means
+## Exportaciones activas
 
-En otra terminal, con Python 3.11 o 3.12:
+| Modelo | Archivos | Fuente de entrenamiento |
+| --- | --- | --- |
+| CNN v4.5 | `server/cnn/` | `notebooks/CNN_fix_v4.ipynb` |
+| K-means v2 | `server/kmeans/` | `notebooks/real_fake_k_means.py` |
+| DBSCAN v2 | `server/dbscan/` | `notebooks/real_fake_dbscan_v4_256.py` |
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r server/requirements.txt
-.venv/bin/python server/kmeans_api.py
-```
+El archivo `best_model_real_vs_ai_v4.5.pth.zip` es el contenedor del checkpoint de PyTorch. Se conserva intacto como `.pth` para `torch.load`. La CNN usa el preprocesamiento de inferencia del notebook y las clases ordenadas por ImageFolder (`FAKE`, `REAL`). La vista usa el umbral de incertidumbre de 0,65 del notebook. Accuracy de test reportada en el notebook: 88,98 %.
 
-Vite redirige `/api/kmeans` a `127.0.0.1:8000` en desarrollo y en `pnpm preview`. En producción, configura la misma ruta en el proxy del sitio, conserva el método POST y permite imágenes de hasta 15 MB. Usa solo el archivo joblib de la exportación confiable. El servicio procesa la imagen en un directorio temporal y lo elimina al terminar.
+K-means aplica el umbral de su exportación. DBSCAN usa el modo estricto y devuelve «Indeterminado» cuando la imagen queda fuera del radio aceptado. La cobertura de test de esta variante es 50,95 %. Los puntajes de clustering no son probabilidades calibradas. El acuerdo solo se calcula si los tres dan una clasificación. Carga archivos joblib únicamente de fuentes confiables.
 
-## Modelos incluidos
-
-La CNN actual se extrajo de `real-o-ia-shutterstock-cnn.zip`. El predictor activo de k-means y sus archivos provienen de `modelo_kmeans_deploy.zip` y se encuentran en `server/kmeans/`. Los archivos de k-means en `public/models/` son la exportación anterior de CIFAKE.
-
-| Archivo | Contenido |
-| --- | --- |
-| `public/models/cnn/model.json` y `.bin` | Arquitectura y pesos de la CNN para TensorFlow.js |
-| `public/models/kmeans.json` | Escalador, centroides y asociación de grupos con clases |
-| `public/models/metrics.json` | Métricas y protocolo de la CNN Shutterstock registrados en Colab |
-| `public/models/kmeans-metrics.json` | Métricas originales de CIFAKE, conservadas por separado |
-| `public/models/parity.json` | Entrada RGB de 128 × 128 y puntaje de referencia de la CNN |
-| `public/models/kmeans-parity.json` | Entrada de 32 × 32 y referencia original de k-means |
-
-El [notebook incluido](notebooks/real_o_ia.ipynb) corresponde al entrenamiento original de CIFAKE, no al entrenamiento de Shutterstock. Para reemplazar la CNN actual, exporta desde su notebook de Colab y actualiza arquitectura, pesos, métricas y paridad juntos. La aplicación lee el tamaño de entrada de la arquitectura. No renombres ni separes los shards de la CNN. Recarga la aplicación después. Si faltan archivos, se muestran estados pendientes; no se inventan predicciones.
-
-## Comprobar y compilar
-
-```sh
-pnpm test
-pnpm verify:models
-pnpm build
-pnpm preview
-```
-
-`verify:models` carga los pesos reales con TensorFlow.js en CPU, compara el puntaje de la CNN y las distancias/características de k-means con el caso exportado de Colab y comprueba la liberación de tensores. No entrena modelos ni descarga CIFAKE. `build` comprueba TypeScript y genera `dist/` para hosting estático. Servir por HTTP(S); abrir `index.html` directamente con `file://` no permite cargar los módulos y modelos correctamente.
-
-Se verificaron la compilación, las pruebas de características y la paridad numérica. La revisión visual y las interacciones en un navegador no pudieron verificarse desde el entorno del asistente: la creación de sockets y la apertura del servidor local están bloqueadas.
-
-## Interpretar los resultados
-
-Accuracy y F1 son métricas del test de la CNN. El puntaje FAKE de k-means se calcula a partir de las distancias a los centroides. La coincidencia entre modelos no demuestra autenticidad.
-
-La CNN actual corresponde a `shreyasraghav/shutterstock-dataset-for-ai-vs-human-gen-image`, versión 4. Su exportación registra 63 958 imágenes de entrenamiento, 7 996 de validación y 7 996 de test. Accuracy **99,5248 %**, F1 **0,99524** y ROC AUC **0,99985**. El test es un fold reservado de `train.csv`; el registro agrupa pares adyacentes del manifiesto y entradas RGB idénticas de 128 px. Estos datos proceden de la exportación del usuario; el asistente no ejecutó el entrenamiento.
-
-El ZIP nuevo de k-means no incluye métricas de test. La tabla muestra su predicción y puntaje. Las métricas de la CNN tampoco establecen detección general de otros generadores o distribuciones.
-
-La entrada de la CNN es RGB de **128 × 128**, con orientación EXIF aplicada y transparencia compuesta sobre blanco. Se redimensiona toda la imagen sin recorte ni márgenes, muestreando centros con NEAREST, y se normaliza a float32 en [0,1]. El tamaño se lee del modelo; la vista previa muestra su entrada real. El predictor de k-means prepara sus propias vistas de 32 × 32 con OpenCV.
-
-El notebook conserva un representante por duplicado byte a byte del train oficial y excluye de entrenamiento archivos idénticos presentes en test, sin consultar etiquetas de test. Después realiza la partición estratificada train/validación. El test oficial permanece intacto. Los recuentos de limpieza están en `split_audit`; SHA-256 no detecta casi duplicados ni imágenes recodificadas.
-
-## Estructura
-
-- `src/App.tsx`: interfaz, temas, carga y estados de inferencia.
-- `src/lib/image.ts`: orientación EXIF, composición sobre blanco y muestreo NEAREST centrado al tamaño requerido por la CNN.
-- `src/lib/features.ts`: características y asignación al centroide independiente de la CNN.
-- `src/lib/models.ts`: carga y validación de artefactos e inferencia TensorFlow.js.
-- `scripts/verify-models.mjs`: comprobación reproducible de paridad.
-- `notebooks/real_o_ia.ipynb`: entrenamiento, evaluación y exportación en Colab.
-
-## Referencias
-
-- Krizhevsky, A., & Hinton, G. (2009). *Learning multiple layers of features from tiny images*.
-- Bird, J. J., & Lotfi, A. (2024). *CIFAKE: Image Classification and Explainable Identification of AI-Generated Synthetic Images*. IEEE Access.
-- [Dataset CIFAKE](https://www.kaggle.com/datasets/birdy654/cifake-real-and-ai-generated-synthetic-images).
-
-Este repositorio no incluye el dataset. Las fuentes Newsreader y DM Sans se sirven localmente; sus licencias OFL están en `public/fonts/`.
+`public/models/` y `notebooks/real_o_ia.ipynb` conservan las versiones anteriores. `pnpm verify:models` comprueba esas exportaciones históricas. Compila el frontend actual con `pnpm build`.
