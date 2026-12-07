@@ -1,95 +1,79 @@
-from pathlib import Path
-from typing import Dict, Tuple, Union
 import cv2
-import joblib
 import numpy as np
+from pathlib import Path
+import joblib
 
+VERSION = 'multiescala_v2'
+SIZE = 256
+Y, X = np.indices((SIZE, SIZE))
+RAD = np.minimum((np.hypot(Y-128, X-128)/np.hypot(128,128)*32).astype(int),31).ravel()
+RAD_N = np.maximum(np.bincount(RAD,minlength=32),1)
+
+def resize(img):
+    return cv2.resize(img,(SIZE,SIZE), interpolation=cv2.INTER_AREA if max(img.shape[:2])>=SIZE else cv2.INTER_CUBIC)
+
+def stats(a):
+    return np.array([a.mean(),a.std(),*np.percentile(a,[10,50,90,99])],dtype=np.float32)
+
+def vista(img):
+    img=resize(img)
+    g=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY).astype(np.float32)/255
+    f=np.log1p(np.abs(np.fft.fftshift(np.fft.fft2(g)))).astype(np.float32)
+    radial=np.bincount(RAD,weights=f.ravel(),minlength=32)/RAD_N
+    radial2=np.bincount(RAD,weights=f.ravel()**2,minlength=32)/RAD_N
+    partes=[cv2.resize(f,(16,16),interpolation=cv2.INTER_AREA).ravel(),radial,np.sqrt(np.maximum(radial2-radial**2,0))]
+    for k in (3,5,7):
+        r=np.abs(g-cv2.GaussianBlur(g,(k,k),0))
+        partes.extend([cv2.resize(r,(8,8),interpolation=cv2.INTER_AREA).ravel(),stats(r)])
+    c=g[1:-1,1:-1]; lbp=np.zeros(c.shape,np.uint8)
+    for i,(dy,dx) in enumerate([(0,0),(0,1),(0,2),(1,2),(2,2),(2,1),(2,0),(1,0)]):
+        lbp |= ((g[dy:dy+c.shape[0],dx:dx+c.shape[1]]>=c).astype(np.uint8)<<i)
+    partes.append(np.bincount(lbp.ravel(),minlength=256)/lbp.size)
+    d=np.log1p(np.abs(cv2.dct(g)))
+    partes.append(cv2.resize(d,(16,16),interpolation=cv2.INTER_AREA).ravel())
+    hsv=cv2.cvtColor(img,cv2.COLOR_BGR2HSV).astype(np.float32)/np.array([179,255,255],np.float32)
+    partes.extend([stats(hsv[:,:,i]) for i in range(3)])
+    return np.concatenate(partes).astype(np.float32)
+
+def extraer(img):
+    h,w=img.shape[:2]; lado=min(h,w,SIZE)
+    posiciones=[(0,0),(0,w-lado),(h-lado,0),(h-lado,w-lado),((h-lado)//2,(w-lado)//2)]
+    # Evita recalcular recortes idénticos en imágenes pequeñas, conservando sus pesos.
+    cache={}
+    for y,x in posiciones:
+        if (y,x) not in cache: cache[y,x]=vista(img[y:y+lado,x:x+lado])
+    locales=np.stack([cache[pos] for pos in posiciones])
+    return np.concatenate([vista(img),locales.mean(0),locales.std(0)]).astype(np.float32)
+
+def extraer_ruta(ruta):
+    img=cv2.imread(str(ruta),cv2.IMREAD_COLOR)
+    return None if img is None else extraer(img)
+
+def normalizar(X):
+    return X/np.maximum(np.linalg.norm(X,axis=1,keepdims=True),1e-8)
+
+def distancias(X,C):
+    return np.maximum((X*X).sum(1,keepdims=True)+(C*C).sum(1)-2*X@C.T,0)
+
+def puntuacion(X,C,tasas,esferico,vecinos,temperatura):
+    X=normalizar(X) if esferico else X
+    D=distancias(X,C)
+    ids=np.argsort(D,axis=1)[:,:min(vecinos,len(C))]
+    d=np.take_along_axis(D,ids,axis=1)
+    pesos=np.exp(-(d-d[:,0:1])/max(float(temperatura),1e-8))
+    return (pesos*tasas[ids]).sum(1)/pesos.sum(1)
 
 class KMeansDetector:
-    """Modulo ligero de inferencia para clasificacion Real vs IA mediante K-Means Esferico."""
-
-    def __init__(self, directorio_modelo: Union[str, Path] = ".") -> None:
-        base = Path(directorio_modelo)
-        prep = joblib.load(base / "preprocesador_final.joblib")
-        self.scaler = prep["scaler"]
-        self.pca = prep["pca"]
-
-        datos_modelo = np.load(base / "modelo_kmeans_final.npz")
-        self.centroides = datos_modelo["centroides"]
-        clases_cluster = datos_modelo["clases_cluster"]
-        self.mapa_clases = {i: int(c) for i, c in enumerate(clases_cluster)}
-
-    @staticmethod
-    def _normalizar_l2(X: np.ndarray) -> np.ndarray:
-        normas = np.linalg.norm(X, axis=1, keepdims=True) + 1e-8
-        return X / normas
-
-    def _calcular_distancias(self, X: np.ndarray) -> np.ndarray:
-        x_sq = np.sum(X ** 2, axis=1, keepdims=True)
-        c_sq = np.sum(self.centroides ** 2, axis=1)
-        dist_sq = np.maximum(x_sq + c_sq - 2.0 * np.dot(X, self.centroides.T), 0.0)
-        return np.sqrt(dist_sq)
-
-    def _predict_proba_vectores(self, X_pca: np.ndarray) -> np.ndarray:
-        X_norm = self._normalizar_l2(X_pca)
-        distancias = self._calcular_distancias(X_norm)
-        similitud = 1.0 / (distancias + 1e-8)
-
-        peso_fake = np.zeros(len(X_norm), dtype=np.float32)
-        peso_total = np.sum(similitud, axis=1)
-
-        for c, clase in self.mapa_clases.items():
-            if clase == 1:
-                peso_fake += similitud[:, c]
-
-        return peso_fake / (peso_total + 1e-8)
-
-    @staticmethod
-    def _extraer_vector(img_bgr_32: np.ndarray) -> np.ndarray:
-        gris = cv2.cvtColor(img_bgr_32, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
-
-        fft = np.fft.fftshift(np.fft.fft2(gris))
-        magnitud = np.log1p(np.abs(fft)).flatten()
-
-        suavizada = cv2.GaussianBlur(gris, (3, 3), 0)
-        ruido = np.abs(gris - suavizada).flatten()
-
-        hsv = cv2.cvtColor(img_bgr_32, cv2.COLOR_BGR2HSV).astype(np.float32)
-        stats_color = np.concatenate([hsv.mean(axis=(0, 1)), hsv.std(axis=(0, 1))])
-
-        return np.concatenate([magnitud, ruido, stats_color]).astype(np.float32)
-
-    def predecir(self, ruta_imagen: Union[str, Path]) -> Dict[str, Union[str, float, Tuple[int, int]]]:
-        img_bgr = cv2.imread(str(ruta_imagen))
-        if img_bgr is None:
-            raise FileNotFoundError(f"No se pudo leer la imagen: {ruta_imagen}")
-
-        alto, ancho = img_bgr.shape[:2]
-        vista_global = cv2.resize(img_bgr, (32, 32), interpolation=cv2.INTER_CUBIC)
-        vistas = [vista_global]
-        pesos = [1.0]
-
-        if alto >= 64 and ancho >= 64:
-            my, mx = int(alto * 0.125), int(ancho * 0.125)
-            recorte = img_bgr[my : alto - my, mx : ancho - mx]
-            vistas.append(cv2.resize(recorte, (32, 32), interpolation=cv2.INTER_CUBIC))
-            pesos = [0.70, 0.30]
-
-        vectores = np.array([self._extraer_vector(v) for v in vistas], dtype=np.float32)
-        vectores_pca = self.pca.transform(self.scaler.transform(vectores)).astype(np.float32)
-
-        probs_fake = self._predict_proba_vectores(vectores_pca)
-        prob_fake = float(np.average(probs_fake, weights=pesos))
-        es_fake = prob_fake >= 0.5
-
-        return {
-            "resolucion_original": (ancho, alto),
-            "prediccion": "FAKE" if es_fake else "REAL",
-            "probabilidad_ia": round(prob_fake * 100.0, 2),
-            "probabilidad_real": round((1.0 - prob_fake) * 100.0, 2),
-        }
-
-
-# Ejemplo de uso en backend:
-# detector = KMeansDetector(".")
-# resultado = detector.predecir("ruta/a/imagen.jpg")
+    def __init__(self,directorio_modelo='.'):
+        base=Path(directorio_modelo)
+        self.prep=joblib.load(base/'preprocesador_final.joblib')
+        with np.load(base/'modelo_kmeans_final.npz',allow_pickle=False) as datos:
+            self.m={k:datos[k] for k in datos.files}
+        if str(self.m['version'])!=VERSION: raise ValueError('Versión incompatible')
+    def predecir(self,ruta_imagen):
+        img=cv2.imread(str(ruta_imagen),cv2.IMREAD_COLOR)
+        if img is None: raise ValueError('Imagen ilegible')
+        x=self.prep['pca'].transform(self.prep['scaler'].transform(extraer(img)[None,:]))[:,:int(self.m['componentes'])].astype(np.float32)
+        s=float(puntuacion(x,self.m['centroides'],self.m['tasas'],bool(self.m['esferico']),int(self.m['vecinos']),float(self.m['temperatura']))[0])
+        u=float(self.m['umbral'])
+        return {'prediccion':'FAKE' if s>=u else 'REAL','puntuacion_ia':s,'umbral':u,'cerca_del_umbral':abs(s-u)<0.05,'resolucion_original':(img.shape[1],img.shape[0])}

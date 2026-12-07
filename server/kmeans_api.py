@@ -1,4 +1,4 @@
-"""Serve the supplied k-means predictor on localhost."""
+"""Serve the three supplied predictors on localhost."""
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,9 +9,17 @@ os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", "40000000")
 
 import cv2
 
+from PIL import Image, UnidentifiedImageError
+from cnn.predictor import CNNDetector
+from dbscan.predictor import DBSCANDetector
 from kmeans.predictor import KMeansDetector
 
-MODEL = KMeansDetector(Path(__file__).parent / "kmeans")
+ROOT = Path(__file__).parent
+MODELS = {
+    "/api/cnn": CNNDetector(ROOT / "cnn"),
+    "/api/kmeans": KMeansDetector(ROOT / "kmeans"),
+    "/api/dbscan": DBSCANDetector(ROOT / "dbscan"),
+}
 MAX_BYTES = 15 * 1024 * 1024
 
 
@@ -26,7 +34,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path != "/api/kmeans":
+        model = MODELS.get(self.path)
+        if model is None:
             self.reply(404, {"error": "Ruta desconocida."})
             return
         try:
@@ -47,9 +56,15 @@ class Handler(BaseHTTPRequestHandler):
             with TemporaryDirectory() as directory:
                 image = Path(directory) / "input"
                 image.write_bytes(data)
-                result = MODEL.predecir(image)
-        except (FileNotFoundError, cv2.error):
-            self.reply(422, {"error": "K-means no pudo abrir la imagen."})
+                with Image.open(image) as source:
+                    if source.width * source.height > 40_000_000:
+                        self.reply(422, {"error": "La imagen supera 40 megapíxeles."})
+                        return
+                result = model.predecir(image)
+                if self.path == "/api/dbscan":
+                    result = result["estricto"]
+        except (FileNotFoundError, UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, cv2.error):
+            self.reply(422, {"error": "El modelo no pudo procesar la imagen."})
             return
         self.reply(200, result)
 
