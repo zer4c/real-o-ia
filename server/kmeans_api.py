@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
                         return
                 result = model.predecir(image)
                 if self.path == "/api/dbscan":
-                    result = result["estricto"]
+                    result = result["hibrido"]
         except (FileNotFoundError, UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, cv2.error):
             self.reply(422, {"error": "El modelo no pudo procesar la imagen."})
             return

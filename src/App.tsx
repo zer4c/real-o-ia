@@ -35,7 +35,7 @@ function ModelColumn({ kind, result }: { kind: ModelKind; result: Result }) {
         <td aria-hidden="true" />
         <th scope="col" className="model-heading">
           <h2 id={`${kind}-heading`}>{names[kind]}</h2>
-          <span className="model-tag">{isCNN ? 'Supervisado' : kind === 'dbscan' ? 'Modo estricto' : 'No supervisado'}</span>
+          <span className="model-tag">{isCNN ? 'Supervisado' : kind === 'dbscan' ? 'No supervisado · Modo híbrido' : 'No supervisado'}</span>
         </th>
       </tr></thead>
       <tbody>
@@ -43,7 +43,7 @@ function ModelColumn({ kind, result }: { kind: ModelKind; result: Result }) {
           <td className={`prediction ${prediction ? prediction.label.toLowerCase() : 'pending'}`} aria-live="polite">{status}</td>
         </tr>
         {kind === 'cnn' && <tr><th scope="row">Accuracy de test</th><td>88,98 %</td></tr>}
-        {kind === 'dbscan' && <tr><th scope="row">Cobertura de test</th><td>50,95 %</td></tr>}
+        {kind === 'dbscan' && <tr><th scope="row">Cobertura de test</th><td>100 %</td></tr>}
         <tr className="detail-row"><th scope="row">Detalle</th><td>
           <span>Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span></span>
         </td></tr>
