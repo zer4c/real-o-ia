@@ -35,7 +35,7 @@ function ModelColumn({ kind, result }: { kind: ModelKind; result: Result }) {
         <td aria-hidden="true" />
         <th scope="col" className="model-heading">
           <h2 id={`${kind}-heading`}>{names[kind]}</h2>
-          <span className="model-tag">{isCNN ? 'Supervisado' : kind === 'dbscan' ? 'No supervisado · Modo híbrido' : 'No supervisado'}</span>
+          <span className="model-tag">{isCNN ? 'Supervisado' : 'No supervisado'}</span>
         </th>
       </tr></thead>
       <tbody>
