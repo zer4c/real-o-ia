@@ -6,7 +6,7 @@ type Theme = 'dark' | 'light';
 type ImageSelection = { file: File; url: string };
 type Result = { value?: ServerPrediction; error?: string; busy?: boolean };
 const kinds: ModelKind[] = ['cnn', 'kmeans', 'dbscan'];
-const names = { cnn: 'Red convolucional', kmeans: 'K-means', dbscan: 'DBSCAN' };
+const names = { cnn: 'CNN model', kmeans: 'K-means', dbscan: 'DBSCAN' };
 const percent = (n?: number) => n === undefined ? '—' : `${(n * 100).toFixed(1)} %`;
 const message = (error: unknown) => error instanceof Error ? error.message : 'No se pudo analizar la imagen. Vuelve a intentarlo.';
 
