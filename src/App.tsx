@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { prepareImage, type PreparedImage } from './lib/image';
-import { loadModels, getCNNInputSize, predictCNN, predictKMeansImage, type LoadedModels, type Prediction } from './lib/models';
+import { predictImage, type ModelKind, type ServerPrediction } from './lib/models';
 
 type Theme = 'dark' | 'light';
-type ImageSelection = PreparedImage & { file: File; url: string };
-type Result = { value: Prediction | null; error: string | null };
-// Presentation only: keep k-means available for restoring the comparison.
-const SHOW_KMEANS = true;
-const emptyResult = (): Result => ({ value: null, error: null });
+type ImageSelection = { file: File; url: string };
+type Result = { value?: ServerPrediction; error?: string; busy?: boolean };
+const kinds: ModelKind[] = ['cnn', 'kmeans', 'dbscan'];
+const names = { cnn: 'Red convolucional', kmeans: 'K-means', dbscan: 'DBSCAN' };
 const percent = (n?: number) => n === undefined ? '—' : `${(n * 100).toFixed(1)} %`;
-const decimal = (n?: number) => n === undefined ? '—' : n.toFixed(3);
 const message = (error: unknown) => error instanceof Error ? error.message : 'No se pudo analizar la imagen. Vuelve a intentarlo.';
 
 function Icon({ name, className = '' }: { name: 'image' | 'upload' | 'sun' | 'moon' | 'clear' | 'arrow'; className?: string }) {
@@ -25,78 +22,44 @@ function Icon({ name, className = '' }: { name: 'image' | 'upload' | 'sun' | 'mo
   return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 
-function Metric({ name, value, title }: { name: string; value: string; title?: string }) {
-  return <tr className="metric" title={title}><th scope="row">{name}</th><td>{value}</td></tr>;
-}
-
-function ModelColumn({ kind, result, metrics, loading, busy, unavailable }: {
-  kind: 'cnn' | 'kmeans'; result: Result; metrics: LoadedModels['metrics']['value']; loading: boolean; busy: boolean; unavailable: boolean;
-}) {
+function ModelColumn({ kind, result }: { kind: ModelKind; result: Result }) {
   const isCNN = kind === 'cnn';
-  const prediction = result.value;
-  const modelMetrics = metrics?.[kind];
-  const status = busy ? 'Analizando imagen…' : prediction ? (prediction.label === 'REAL' ? 'Real' : 'Generada por IA') : 'Sin predicción';
+  const { value: prediction, busy } = result;
+  const status = busy ? 'Analizando imagen…' : prediction?.label === 'REAL' ? 'Real'
+    : prediction?.label === 'FAKE' ? 'Generada por IA'
+    : prediction?.label === 'INDETERMINADO' ? 'Indeterminado'
+    : prediction?.label === 'INCIERTO' ? 'Incierto' : 'Sin predicción';
   return <article className={`model-column ${kind}`} aria-labelledby={`${kind}-heading`} aria-busy={busy}>
     <table className="model-table">
       <thead><tr>
         <td aria-hidden="true" />
         <th scope="col" className="model-heading">
-          <h2 id={`${kind}-heading`}>{isCNN ? 'Red convolucional' : 'K-means'}</h2>
-          <span className="model-tag">{isCNN ? 'Supervisado' : 'No supervisado'}</span>
+          <h2 id={`${kind}-heading`}>{names[kind]}</h2>
+          <span className="model-tag">{isCNN ? 'Supervisado' : kind === 'dbscan' ? 'Modo estricto' : 'No supervisado'}</span>
         </th>
       </tr></thead>
       <tbody>
         <tr className="prediction-row"><th scope="row">Predicción</th>
           <td className={`prediction ${prediction ? prediction.label.toLowerCase() : 'pending'}`} aria-live="polite">{status}</td>
         </tr>
-        {isCNN && <Metric name="Accuracy" value={loading ? '…' : percent(modelMetrics?.accuracy)} title="Exactitud del modelo en el conjunto de test; no corresponde a esta imagen." />}
-        {isCNN && <Metric name="F1" value={loading ? '…' : decimal(modelMetrics?.f1)} title="F1 de la clase FAKE en el conjunto de test." />}
+        {kind === 'cnn' && <tr><th scope="row">Accuracy de test</th><td>88,98 %</td></tr>}
+        {kind === 'dbscan' && <tr><th scope="row">Cobertura de test</th><td>50,95 %</td></tr>}
         <tr className="detail-row"><th scope="row">Detalle</th><td>
-          {isCNN ? <span title="Salida sin calibrar de la CNN; umbral de clasificación: 0.5.">Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span></span> : <span title="Puntaje calculado con las distancias a los centroides.">
-            Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span>
-          </span>}
+          <span>Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span></span>
         </td></tr>
       </tbody>
     </table>
     {result.error && <p className="inline-error" role="alert">{result.error}</p>}
-    {unavailable && !result.error && <p className="model-note">Modelo pendiente de cargar.</p>}
   </article>;
 }
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
-  const [models, setModels] = useState<LoadedModels | null>(null);
   const [selection, setSelection] = useState<ImageSelection | null>(null);
-  const [cnn, setCNN] = useState<Result>(emptyResult);
-  const [kmeans, setKmeans] = useState<Result>(emptyResult);
-  const [preparing, setPreparing] = useState(false);
-  const [cnnBusy, setCNNBusy] = useState(false);
-  const [kmBusy, setKMBusy] = useState(false);
+  const [results, setResults] = useState<Partial<Record<ModelKind, Result>>>({});
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const version = useRef(0);
-  const originalURL = useRef<string | null>(null);
-  const loaded = useRef<LoadedModels | null>(null);
-  const modelTask = useRef<Promise<LoadedModels> | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const task = loadModels();
-    modelTask.current = task;
-    void task.then(result => {
-      if (!active) { result.cnn.value?.dispose(); return; }
-      loaded.current = result;
-      setModels(result);
-    });
-    return () => {
-      active = false;
-      version.current++;
-      if (originalURL.current) URL.revokeObjectURL(originalURL.current);
-      loaded.current?.cnn.value?.dispose();
-    };
-  }, []);
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#101614' : '#fafafa');
@@ -104,53 +67,35 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (!selection || !models) return;
-    let active = true;
-    const request = version.current;
-    let timer: number | undefined;
-    setCNN(emptyResult()); setKmeans(emptyResult());
+    if (!selection) return;
     const controller = new AbortController();
-    if (SHOW_KMEANS) {
-      setKMBusy(true);
-      // Allow the browser to paint the new preview before inference.
-      timer = window.setTimeout(async () => {
-        if (!active || request !== version.current) return;
-        try {
-          const value = await predictKMeansImage(selection.file, controller.signal);
-          if (active && request === version.current) setKmeans({ value, error: null });
-        }
-        catch (e) { if (active && request === version.current) setKmeans({ value: null, error: message(e) }); }
-        finally { if (active && request === version.current) setKMBusy(false); }
-      }, 0);
+    for (const kind of kinds) {
+      const update = (result: Result) => {
+        if (!controller.signal.aborted) setResults(previous => ({ ...previous, [kind]: result }));
+      };
+      void predictImage(kind, selection.file, controller.signal)
+        .then(value => update({ value }))
+        .catch(error => update({ error: message(error) }));
     }
-    if (models.cnn.value) {
-      setCNNBusy(true);
-      void predictCNN(selection.rgb, models.cnn.value).then(value => {
-        if (active && request === version.current) setCNN({ value, error: null });
-      }).catch(e => {
-        if (active && request === version.current) setCNN({ value: null, error: message(e) });
-      }).finally(() => { if (active && request === version.current) setCNNBusy(false); });
-    }
-    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
-  }, [selection, models]);
+    return () => {
+      controller.abort();
+    };
+  }, [selection]);
 
-  const selectFile = useCallback(async (file?: File) => {
+  useEffect(() => () => {
+    if (selection) URL.revokeObjectURL(selection.url);
+  }, [selection]);
+
+  const selectFile = useCallback((file?: File) => {
     if (!file) return;
-    const request = ++version.current;
-    setPreparing(true); setError(null); setDragging(false);
-    setSelection(null); setCNN(emptyResult()); setKmeans(emptyResult()); setCNNBusy(false); setKMBusy(false);
-    if (originalURL.current) { URL.revokeObjectURL(originalURL.current); originalURL.current = null; }
-    try {
-      const currentModels = loaded.current ?? await modelTask.current;
-      if (request !== version.current) return;
-      const size = currentModels?.cnn.value ? getCNNInputSize(currentModels.cnn.value) : currentModels?.metrics.value?.input_size ?? 128;
-      const image = await prepareImage(file, size);
-      if (request !== version.current) return;
-      const url = URL.createObjectURL(file);
-      originalURL.current = url;
-      setSelection({ ...image, file, url });
-    } catch (e) { if (request === version.current) setError(message(e)); }
-    finally { if (request === version.current) setPreparing(false); }
+    setDragging(false);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15 * 1024 * 1024 || !file.size) {
+      setError('Selecciona una imagen JPG, PNG o WebP de hasta 15 MB.');
+      return;
+    }
+    setError(null);
+    setResults({ cnn: { busy: true }, kmeans: { busy: true }, dbscan: { busy: true } });
+    setSelection({ file, url: URL.createObjectURL(file) });
   }, []);
 
   useEffect(() => {
@@ -174,17 +119,23 @@ export default function App() {
     return () => document.removeEventListener('paste', pasteImage);
   }, [selectFile]);
   function clear() {
-    version.current++;
-    setSelection(null); setCNN(emptyResult()); setKmeans(emptyResult()); setError(null);
-    setPreparing(false); setCNNBusy(false); setKMBusy(false); setDragging(false);
-    if (originalURL.current) { URL.revokeObjectURL(originalURL.current); originalURL.current = null; }
+    setSelection(null);
+    setResults({});
+    setError(null);
+    setDragging(false);
     if (fileInput.current) fileInput.current.value = '';
   }
-  const agreement = cnn.value && kmeans.value ? cnn.value.label === kmeans.value.label : null;
-  const agreementText = agreement === true ? 'Ambos modelos coinciden' : agreement === false ? 'Los modelos no coinciden'
-    : preparing || cnnBusy || kmBusy ? 'Analizando la imagen' : selection ? 'Esperando ambos resultados' : 'Esperando una imagen';
-  const inputSize = selection?.inputSize ?? (models?.cnn.value ? getCNNInputSize(models.cnn.value) : models?.metrics.value?.input_size ?? 128);
-  const missing = models && !models.cnn.value;
+
+  const labels = kinds.map(kind => results[kind]?.value?.label);
+  const determinate = labels.every(label => label === 'REAL' || label === 'FAKE');
+  const agreement = determinate ? labels.every(label => label === labels[0]) : null;
+  const agreementText = agreement === true ? 'Los tres modelos coinciden'
+    : agreement === false ? 'Los modelos discrepan'
+    : labels.includes('INCIERTO') ? 'La CNN devolvió un resultado incierto'
+    : labels.includes('INDETERMINADO') ? 'DBSCAN devolvió un resultado indeterminado'
+    : kinds.some(kind => results[kind]?.busy) ? 'Analizando imagen…'
+    : selection ? 'No hay resultados de los tres modelos' : 'Esperando una imagen';
+  const preview = results.cnn?.value?.preview;
 
   return <>
     <header className="topbar"><div className="topbar-inner">
@@ -204,37 +155,34 @@ export default function App() {
           onDrop={event => { event.preventDefault(); if (event.dataTransfer.files.length > 1) { setDragging(false); setError('Selecciona una sola imagen para comparar los modelos.'); return; } void selectFile(event.dataTransfer.files[0]); }}>
           {selection ? <img className="original-image" src={selection.url} alt={`Imagen seleccionada: ${selection.file.name}`} /> : <span className="dropzone-content">
             <Icon name="image" className="image-icon" />
-            <span className="upload-prompt">{preparing ? 'Preparando imagen…' : dragging ? 'Suelta aquí tu imagen' : 'Sube una imagen para comenzar'}</span>
+            <span className="upload-prompt">{dragging ? 'Suelta aquí tu imagen' : 'Sube una imagen para comenzar'}</span>
             <span className="upload-hint">JPG, PNG o WebP · hasta 15 MB<br />También puedes pegar una imagen con Ctrl+V o Cmd+V.</span>
           </span>}
         </button>
-        <p className="resource-note upload-error">Para obtener la predicción de k-means, la imagen se envía al servidor de esta aplicación.</p>
+        <p className="resource-note upload-error">La imagen se envía al servidor de esta aplicación para el análisis.</p>
         {error && <p className="inline-error upload-error" role="alert">{error}</p>}
         <div className="image-bottom">
           <div className="input-preview">
             <div className="thumbnail" aria-label="Vista de la entrada del modelo">
-              {selection ? <img src={selection.preview} alt={`Entrada de ${inputSize} por ${inputSize} píxeles de la CNN`} /> : <Icon name="image" />}
+              {preview ? <img src={preview} alt="Entrada de 256 por 256 píxeles de la CNN" /> : <Icon name="image" />}
             </div>
-            <div className="preview-label"><p>Entrada del modelo <span>· {inputSize} × {inputSize}</span></p>
+            <div className="preview-label"><p>Entrada de la CNN <span>· 256 × 256</span></p>
               {selection && <span className="file-name" title={selection.file.name}>{selection.file.name}</span>}
             </div>
           </div>
           <div className="image-actions">
             <button className="button primary" type="button" onClick={() => fileInput.current?.click()}><Icon name="upload" />Subir imagen</button>
-            <button className="button secondary" type="button" onClick={clear} disabled={!selection && !preparing && !error}><Icon name="clear" />Limpiar</button>
+            <button className="button secondary" type="button" onClick={clear} disabled={!selection && !error}><Icon name="clear" />Limpiar</button>
           </div>
         </div>
       </section>
-      <section className="comparison" aria-label={SHOW_KMEANS ? 'Comparación de modelos' : 'Resultado de la red convolucional'}>
-        <div className={`model-grid${SHOW_KMEANS ? '' : ' single-model'}`}>
-          <ModelColumn kind="cnn" result={cnn} metrics={models?.metrics.value ?? null} loading={!models} busy={cnnBusy} unavailable={!!models && !models.cnn.value} />
-          {SHOW_KMEANS && <ModelColumn kind="kmeans" result={kmeans} metrics={null} loading={false} busy={kmBusy} unavailable={false} />}
+      <section className="comparison" aria-label="Comparación de modelos">
+        <div className="model-grid">
+          {kinds.map(kind => <ModelColumn key={kind} kind={kind} result={results[kind] ?? {}} />)}
         </div>
-        {SHOW_KMEANS && <div className={`agreement ${agreement === null ? '' : agreement ? 'matches' : 'differs'}`} role="status" aria-live="polite">
+        <div className={`agreement${agreement === null ? '' : agreement ? ' matches' : ' differs'}`} role="status">
           <h2>Acuerdo entre modelos</h2><p>{agreementText}</p>
-        </div>}
-        {!models ? <p className="resource-note" role="status">{SHOW_KMEANS ? 'Cargando modelos…' : 'Cargando modelo…'}</p> : missing || !models.metrics.value ?
-          <p className="resource-note">{missing ? (SHOW_KMEANS ? 'Los modelos aún no están disponibles.' : 'El modelo aún no está disponible.') : 'Las métricas aún no están disponibles.'} Coloca la exportación de Colab en <code>public/models/</code> y recarga la página.</p> : null}
+        </div>
       </section>
     </main>
   </>;
