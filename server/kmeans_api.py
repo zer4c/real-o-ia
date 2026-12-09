@@ -15,6 +15,7 @@ from dbscan.predictor import DBSCANDetector
 from kmeans.predictor import KMeansDetector
 
 ROOT = Path(__file__).parent
+DBSCAN_MODE = "hibrido"
 MODELS = {
     "/api/cnn": CNNDetector(ROOT / "cnn"),
     "/api/kmeans": KMeansDetector(ROOT / "kmeans"),
@@ -32,6 +33,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path != "/api/dbscan":
+            self.reply(404, {"error": "Ruta desconocida."})
+            return
+        try:
+            path = ROOT / "dbscan" / f"metricas_{DBSCAN_MODE}.json"
+            coverage = float(json.loads(path.read_text(encoding="utf-8"))["cobertura"])
+            if not 0 <= coverage <= 1:
+                raise ValueError("Cobertura fuera de rango")
+        except (OSError, ValueError, TypeError, KeyError):
+            self.reply(503, {"error": "La cobertura de test no está disponible."})
+            return
+        self.reply(200, {"cobertura": coverage})
 
     def do_POST(self):
         model = MODELS.get(self.path)
@@ -62,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
                         return
                 result = model.predecir(image)
                 if self.path == "/api/dbscan":
-                    result = result["hibrido"]
+                    result = result[DBSCAN_MODE]
         except (FileNotFoundError, UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, cv2.error):
             self.reply(422, {"error": "El modelo no pudo procesar la imagen."})
             return

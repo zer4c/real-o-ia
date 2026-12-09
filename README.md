@@ -21,5 +21,3 @@ pnpm dev
 ```
 
 Abre la URL de Vite. Sube, arrastra o pega una imagen JPG, PNG o WebP de hasta 15 MB. La página muestra la entrada de 256 × 256 que recibió la CNN y las tres predicciones. El servicio procesa los archivos en directorios temporales.
-
-En producción, ejecuta el servicio Python y redirige `POST /api/cnn`, `POST /api/kmeans` y `POST /api/dbscan` a `127.0.0.1:8000` desde el servidor que sirve `dist/`. Vite usa ese proxy en desarrollo y en `pnpm preview`.

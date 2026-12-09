@@ -22,7 +22,7 @@ function Icon({ name, className = '' }: { name: 'image' | 'upload' | 'sun' | 'mo
   return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 
-function ModelColumn({ kind, result }: { kind: ModelKind; result: Result }) {
+function ModelColumn({ kind, result, coverage }: { kind: ModelKind; result: Result; coverage?: number }) {
   const isCNN = kind === 'cnn';
   const { value: prediction, busy } = result;
   const fakeScore = prediction?.score;
@@ -45,7 +45,7 @@ function ModelColumn({ kind, result }: { kind: ModelKind; result: Result }) {
           <td className={`prediction ${prediction ? prediction.label.toLowerCase() : 'pending'}`} aria-live="polite">{status}</td>
         </tr>
         {isCNN && <tr><th scope="row">Confiabilidad</th><td aria-live="polite">{confidence}</td></tr>}
-        {kind === 'dbscan' && <tr><th scope="row">Cobertura de test</th><td>100 %</td></tr>}
+        {kind === 'dbscan' && <tr><th scope="row">Cobertura de test</th><td>{percent(coverage)}</td></tr>}
         <tr className="detail-row"><th scope="row">Detalle</th><td>
           <span>Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span></span>
         </td></tr>
@@ -59,9 +59,25 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
   const [selection, setSelection] = useState<ImageSelection | null>(null);
   const [results, setResults] = useState<Partial<Record<ModelKind, Result>>>({});
+  const [dbscanCoverage, setDbscanCoverage] = useState<number>();
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadCoverage() {
+      try {
+        const response = await fetch('/api/dbscan', { signal: controller.signal });
+        if (!response.ok) return;
+        const { cobertura } = await response.json();
+        if (!controller.signal.aborted && Number.isFinite(cobertura) && cobertura >= 0 && cobertura <= 1) {
+          setDbscanCoverage(cobertura);
+        }
+      } catch {}
+    }
+    void loadCoverage();
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#101614' : '#fafafa');
@@ -170,7 +186,7 @@ export default function App() {
       </section>
       <section className="comparison" aria-label="Comparación de modelos">
         <div className="model-grid">
-          {kinds.map(kind => <ModelColumn key={kind} kind={kind} result={results[kind] ?? {}} />)}
+          {kinds.map(kind => <ModelColumn key={kind} kind={kind} result={results[kind] ?? {}} coverage={kind === 'dbscan' ? dbscanCoverage : undefined} />)}
         </div>
         <div className={`agreement${agreement === null ? '' : agreement ? ' matches' : ' differs'}`} role="status">
           <h2>Acuerdo entre modelos</h2><p>{agreementText}</p>
