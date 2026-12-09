@@ -25,6 +25,8 @@ function Icon({ name, className = '' }: { name: 'image' | 'upload' | 'sun' | 'mo
 function ModelColumn({ kind, result }: { kind: ModelKind; result: Result }) {
   const isCNN = kind === 'cnn';
   const { value: prediction, busy } = result;
+  const fakeScore = prediction?.score;
+  const confidence = fakeScore === undefined ? '—' : `${Math.round(Math.max(fakeScore, 1 - fakeScore) * 100)} %`;
   const status = busy ? 'Analizando imagen…' : prediction?.label === 'REAL' ? 'Real'
     : prediction?.label === 'FAKE' ? 'Generada por IA'
     : prediction?.label === 'INDETERMINADO' ? 'Indeterminado'
@@ -42,7 +44,7 @@ function ModelColumn({ kind, result }: { kind: ModelKind; result: Result }) {
         <tr className="prediction-row"><th scope="row">Predicción</th>
           <td className={`prediction ${prediction ? prediction.label.toLowerCase() : 'pending'}`} aria-live="polite">{status}</td>
         </tr>
-        {kind === 'cnn' && <tr><th scope="row">Accuracy de test</th><td>88,98 %</td></tr>}
+        {isCNN && <tr><th scope="row">Confiabilidad</th><td aria-live="polite">{confidence}</td></tr>}
         {kind === 'dbscan' && <tr><th scope="row">Cobertura de test</th><td>100 %</td></tr>}
         <tr className="detail-row"><th scope="row">Detalle</th><td>
           <span>Puntaje FAKE <span className="detail-value">{percent(prediction?.score)}</span></span>
