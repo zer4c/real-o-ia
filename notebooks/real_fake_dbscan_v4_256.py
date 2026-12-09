@@ -11,7 +11,8 @@ Compara DBSCAN estricto (proporción global del clúster, abstención fuera de e
 """
 
 from google.colab import drive
-drive.mount('/content/drive')
+
+drive.mount("/content/drive")
 
 """## 1. Configuración y caché compartido
 Si el caché v2 existe, las siguientes celdas de preparación y extracción no repiten trabajo. Los artefactos DBSCAN se guardan aparte.
@@ -20,17 +21,18 @@ Si el caché v2 existe, las siguientes celdas de preparación y extracción no r
 from pathlib import Path
 import numpy as np
 import shutil, os
-BASE = Path('/content/drive/MyDrive/dataScience')
-CACHE = BASE / 'Proyecto_IA_vs_REAL_v4_KMeans_256_v2'
-CARPETA_RESPALDO = BASE / 'Proyecto_IA_vs_REAL_v4_DBSCAN_256_v2'
+
+BASE = Path("/content/drive/MyDrive/dataScience")
+CACHE = BASE / "Proyecto_IA_vs_REAL_v4_KMeans_256_v2"
+CARPETA_RESPALDO = BASE / "Proyecto_IA_vs_REAL_v4_DBSCAN_256_v2"
 CARPETA_RESPALDO.mkdir(parents=True, exist_ok=True)
-archivo_npz = CACHE / 'features_multiescala_v2.npz'
-SEMILLA=42
-N_BUSQUEDA=6000
-N_FINAL=12000  # límite CPU/RAM; aumentar conscientemente
-MAX_ARISTAS=4_000_000
-N_VECINOS=15
-VERSION_DB="dbscan_v2"
+archivo_npz = CACHE / "features_multiescala_v2.npz"
+SEMILLA = 42
+N_BUSQUEDA = 6000
+N_FINAL = 12000
+MAX_ARISTAS = 4_000_000
+N_VECINOS = 15
+VERSION_DB = "dbscan_v2"
 
 """## 2. Preparación del dataset (solo si falta el caché)"""
 
@@ -40,47 +42,69 @@ if not archivo_npz.exists():
     from collections import Counter
     from sklearn.model_selection import train_test_split
 
-    BASE = Path('/content/drive/MyDrive/dataScience')
-    ZIP_DRIVE = BASE / 'IA_vs_REAL_v4.zip'
-    ZIP_LOCAL = Path('/content/IA_vs_REAL_v4.zip')
-    DATASET = Path('/content/IA_vs_REAL_v4')
-    assert ZIP_DRIVE.is_file(), f'No se encuentra {ZIP_DRIVE}. Revisa el acceso directo y el montaje de Drive.'
-    ROOT = DATASET / 'IA_vs_REAL_v4' / 'dataset'
-    if not all((ROOT / split / clase).is_dir() for split in ('train','test') for clase in ('REAL','FAKE')):
+    BASE = Path("/content/drive/MyDrive/dataScience")
+    ZIP_DRIVE = BASE / "IA_vs_REAL_v4.zip"
+    ZIP_LOCAL = Path("/content/IA_vs_REAL_v4.zip")
+    DATASET = Path("/content/IA_vs_REAL_v4")
+    assert ZIP_DRIVE.is_file(), (
+        f"No se encuentra {ZIP_DRIVE}. Revisa el acceso directo y el montaje de Drive."
+    )
+    ROOT = DATASET / "IA_vs_REAL_v4" / "dataset"
+    if not all(
+        (ROOT / split / clase).is_dir()
+        for split in ("train", "test")
+        for clase in ("REAL", "FAKE")
+    ):
         shutil.copy2(ZIP_DRIVE, ZIP_LOCAL)
         DATASET.mkdir(exist_ok=True)
         with zipfile.ZipFile(ZIP_LOCAL) as z:
             for info in z.infolist():
                 target = (DATASET / info.filename).resolve()
-                if not target.is_relative_to(DATASET.resolve()) or stat.S_ISLNK(info.external_attr >> 16):
-                    raise ValueError(f'Ruta ZIP no segura: {info.filename}')
+                if not target.is_relative_to(DATASET.resolve()) or stat.S_ISLNK(
+                    info.external_attr >> 16
+                ):
+                    raise ValueError(f"Ruta ZIP no segura: {info.filename}")
             z.extractall(DATASET)
         ZIP_LOCAL.unlink()
-    assert all((ROOT / split / clase).is_dir() for split in ('train','test') for clase in ('REAL','FAKE')), f'Estructura no encontrada: {ROOT}'
+    assert all(
+        (ROOT / split / clase).is_dir()
+        for split in ("train", "test")
+        for clase in ("REAL", "FAKE")
+    ), f"Estructura no encontrada: {ROOT}"
 
-    EXT = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff'}
+    EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
     from hashlib import sha256
+
     vistos = {}
-    particiones = {'train': [], 'test': []}
-    # Priorizar test: retirar copias exactas del entrenamiento para evitar fuga.
-    for split in ('test', 'train'):
-        for clase, etiqueta in [('REAL', 0), ('FAKE', 1)]:
+    particiones = {"train": [], "test": []}
+    for split in ("test", "train"):
+        for clase, etiqueta in [("REAL", 0), ("FAKE", 1)]:
             carpeta = ROOT / split / clase
-            archivos = sorted(r for r in carpeta.rglob('*') if r.is_file() and r.suffix.lower() in EXT)
-            print(split, clase, len(archivos), 'archivos originales')
+            archivos = sorted(
+                r for r in carpeta.rglob("*") if r.is_file() and r.suffix.lower() in EXT
+            )
+            print(split, clase, len(archivos), "archivos originales")
             for ruta in archivos:
                 h = sha256(ruta.read_bytes()).hexdigest()
                 if h in vistos:
                     if vistos[h] != etiqueta:
-                        raise ValueError(f'Duplicado con etiquetas contradictorias: {ruta}')
+                        raise ValueError(
+                            f"Duplicado con etiquetas contradictorias: {ruta}"
+                        )
                     continue
                 vistos[h] = etiqueta
                 particiones[split].append((ruta, etiqueta))
     for split, filas in particiones.items():
-        assert set(y for _, y in filas) == {0, 1}, f'Falta una clase en {split}'
-    train, val = train_test_split(particiones['train'], test_size=0.20, random_state=42, stratify=[y for _, y in particiones['train']])
-    SPLITS = {'train': train, 'val': val, 'test': particiones['test']}
-    for nombre, filas in SPLITS.items(): print(nombre, Counter(y for _, y in filas))
+        assert set(y for _, y in filas) == {0, 1}, f"Falta una clase en {split}"
+    train, val = train_test_split(
+        particiones["train"],
+        test_size=0.20,
+        random_state=42,
+        stratify=[y for _, y in particiones["train"]],
+    )
+    SPLITS = {"train": train, "val": val, "test": particiones["test"]}
+    for nombre, filas in SPLITS.items():
+        print(nombre, Counter(y for _, y in filas))
 else:
     print("Se reutiliza", archivo_npz)
 
@@ -88,77 +112,113 @@ else:
 FFT, FFT radial, LBP, DCT, HSV y ruido multiescala; vista global y cinco regiones locales. Se conserva el extractor original para que la comparación sea válida.
 """
 
-# Módulo compartido de extracción e inferencia (ejecutar siempre).
 from pathlib import Path
 import sys
-MODULO = Path('/content/kmeans_v2_core.py')
-MODULO.write_text("import cv2\nimport numpy as np\nfrom pathlib import Path\nimport joblib\n\nVERSION = 'multiescala_v2'\nSIZE = 256\nY, X = np.indices((SIZE, SIZE))\nRAD = np.minimum((np.hypot(Y-128, X-128)/np.hypot(128,128)*32).astype(int),31).ravel()\nRAD_N = np.maximum(np.bincount(RAD,minlength=32),1)\n\ndef resize(img):\n    return cv2.resize(img,(SIZE,SIZE), interpolation=cv2.INTER_AREA if max(img.shape[:2])>=SIZE else cv2.INTER_CUBIC)\n\ndef stats(a):\n    return np.array([a.mean(),a.std(),*np.percentile(a,[10,50,90,99])],dtype=np.float32)\n\ndef vista(img):\n    img=resize(img)\n    g=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY).astype(np.float32)/255\n    f=np.log1p(np.abs(np.fft.fftshift(np.fft.fft2(g)))).astype(np.float32)\n    radial=np.bincount(RAD,weights=f.ravel(),minlength=32)/RAD_N\n    radial2=np.bincount(RAD,weights=f.ravel()**2,minlength=32)/RAD_N\n    partes=[cv2.resize(f,(16,16),interpolation=cv2.INTER_AREA).ravel(),radial,np.sqrt(np.maximum(radial2-radial**2,0))]\n    for k in (3,5,7):\n        r=np.abs(g-cv2.GaussianBlur(g,(k,k),0))\n        partes.extend([cv2.resize(r,(8,8),interpolation=cv2.INTER_AREA).ravel(),stats(r)])\n    c=g[1:-1,1:-1]; lbp=np.zeros(c.shape,np.uint8)\n    for i,(dy,dx) in enumerate([(0,0),(0,1),(0,2),(1,2),(2,2),(2,1),(2,0),(1,0)]):\n        lbp |= ((g[dy:dy+c.shape[0],dx:dx+c.shape[1]]>=c).astype(np.uint8)<<i)\n    partes.append(np.bincount(lbp.ravel(),minlength=256)/lbp.size)\n    d=np.log1p(np.abs(cv2.dct(g)))\n    partes.append(cv2.resize(d,(16,16),interpolation=cv2.INTER_AREA).ravel())\n    hsv=cv2.cvtColor(img,cv2.COLOR_BGR2HSV).astype(np.float32)/np.array([179,255,255],np.float32)\n    partes.extend([stats(hsv[:,:,i]) for i in range(3)])\n    return np.concatenate(partes).astype(np.float32)\n\ndef extraer(img):\n    h,w=img.shape[:2]; lado=min(h,w,SIZE)\n    posiciones=[(0,0),(0,w-lado),(h-lado,0),(h-lado,w-lado),((h-lado)//2,(w-lado)//2)]\n    # Evita recalcular recortes idénticos en imágenes pequeñas, conservando sus pesos.\n    cache={}\n    for y,x in posiciones:\n        if (y,x) not in cache: cache[y,x]=vista(img[y:y+lado,x:x+lado])\n    locales=np.stack([cache[pos] for pos in posiciones])\n    return np.concatenate([vista(img),locales.mean(0),locales.std(0)]).astype(np.float32)\n\ndef extraer_ruta(ruta):\n    img=cv2.imread(str(ruta),cv2.IMREAD_COLOR)\n    return None if img is None else extraer(img)\n\ndef normalizar(X):\n    return X/np.maximum(np.linalg.norm(X,axis=1,keepdims=True),1e-8)\n\ndef distancias(X,C):\n    return np.maximum((X*X).sum(1,keepdims=True)+(C*C).sum(1)-2*X@C.T,0)\n\ndef puntuacion(X,C,tasas,esferico,vecinos,temperatura):\n    X=normalizar(X) if esferico else X\n    D=distancias(X,C)\n    ids=np.argsort(D,axis=1)[:,:min(vecinos,len(C))]\n    d=np.take_along_axis(D,ids,axis=1)\n    pesos=np.exp(-(d-d[:,0:1])/max(float(temperatura),1e-8))\n    return (pesos*tasas[ids]).sum(1)/pesos.sum(1)\n\nclass KMeansDetector:\n    def __init__(self,directorio_modelo='.'):\n        base=Path(directorio_modelo)\n        self.prep=joblib.load(base/'preprocesador_final.joblib')\n        with np.load(base/'modelo_kmeans_final.npz',allow_pickle=False) as datos:\n            self.m={k:datos[k] for k in datos.files}\n        if str(self.m['version'])!=VERSION: raise ValueError('Versión incompatible')\n    def predecir(self,ruta_imagen):\n        img=cv2.imread(str(ruta_imagen),cv2.IMREAD_COLOR)\n        if img is None: raise ValueError('Imagen ilegible')\n        x=self.prep['pca'].transform(self.prep['scaler'].transform(extraer(img)[None,:]))[:,:int(self.m['componentes'])].astype(np.float32)\n        s=float(puntuacion(x,self.m['centroides'],self.m['tasas'],bool(self.m['esferico']),int(self.m['vecinos']),float(self.m['temperatura']))[0])\n        u=float(self.m['umbral'])\n        return {'prediccion':'FAKE' if s>=u else 'REAL','puntuacion_ia':s,'umbral':u,'cerca_del_umbral':abs(s-u)<0.05,'resolucion_original':(img.shape[1],img.shape[0])}\n", encoding='utf-8')
-if '/content' not in sys.path: sys.path.insert(0,'/content')
+
+MODULO = Path("/content/kmeans_v2_core.py")
+MODULO.write_text(
+    "import cv2\nimport numpy as np\nfrom pathlib import Path\nimport joblib\n\nVERSION = 'multiescala_v2'\nSIZE = 256\nY, X = np.indices((SIZE, SIZE))\nRAD = np.minimum((np.hypot(Y-128, X-128)/np.hypot(128,128)*32).astype(int),31).ravel()\nRAD_N = np.maximum(np.bincount(RAD,minlength=32),1)\n\ndef resize(img):\n    return cv2.resize(img,(SIZE,SIZE), interpolation=cv2.INTER_AREA if max(img.shape[:2])>=SIZE else cv2.INTER_CUBIC)\n\ndef stats(a):\n    return np.array([a.mean(),a.std(),*np.percentile(a,[10,50,90,99])],dtype=np.float32)\n\ndef vista(img):\n    img=resize(img)\n    g=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY).astype(np.float32)/255\n    f=np.log1p(np.abs(np.fft.fftshift(np.fft.fft2(g)))).astype(np.float32)\n    radial=np.bincount(RAD,weights=f.ravel(),minlength=32)/RAD_N\n    radial2=np.bincount(RAD,weights=f.ravel()**2,minlength=32)/RAD_N\n    partes=[cv2.resize(f,(16,16),interpolation=cv2.INTER_AREA).ravel(),radial,np.sqrt(np.maximum(radial2-radial**2,0))]\n    for k in (3,5,7):\n        r=np.abs(g-cv2.GaussianBlur(g,(k,k),0))\n        partes.extend([cv2.resize(r,(8,8),interpolation=cv2.INTER_AREA).ravel(),stats(r)])\n    c=g[1:-1,1:-1]; lbp=np.zeros(c.shape,np.uint8)\n    for i,(dy,dx) in enumerate([(0,0),(0,1),(0,2),(1,2),(2,2),(2,1),(2,0),(1,0)]):\n        lbp |= ((g[dy:dy+c.shape[0],dx:dx+c.shape[1]]>=c).astype(np.uint8)<<i)\n    partes.append(np.bincount(lbp.ravel(),minlength=256)/lbp.size)\n    d=np.log1p(np.abs(cv2.dct(g)))\n    partes.append(cv2.resize(d,(16,16),interpolation=cv2.INTER_AREA).ravel())\n    hsv=cv2.cvtColor(img,cv2.COLOR_BGR2HSV).astype(np.float32)/np.array([179,255,255],np.float32)\n    partes.extend([stats(hsv[:,:,i]) for i in range(3)])\n    return np.concatenate(partes).astype(np.float32)\n\ndef extraer(img):\n    h,w=img.shape[:2]; lado=min(h,w,SIZE)\n    posiciones=[(0,0),(0,w-lado),(h-lado,0),(h-lado,w-lado),((h-lado)//2,(w-lado)//2)]\n    cache={}\n    for y,x in posiciones:\n        if (y,x) not in cache: cache[y,x]=vista(img[y:y+lado,x:x+lado])\n    locales=np.stack([cache[pos] for pos in posiciones])\n    return np.concatenate([vista(img),locales.mean(0),locales.std(0)]).astype(np.float32)\n\ndef extraer_ruta(ruta):\n    img=cv2.imread(str(ruta),cv2.IMREAD_COLOR)\n    return None if img is None else extraer(img)\n\ndef normalizar(X):\n    return X/np.maximum(np.linalg.norm(X,axis=1,keepdims=True),1e-8)\n\ndef distancias(X,C):\n    return np.maximum((X*X).sum(1,keepdims=True)+(C*C).sum(1)-2*X@C.T,0)\n\ndef puntuacion(X,C,tasas,esferico,vecinos,temperatura):\n    X=normalizar(X) if esferico else X\n    D=distancias(X,C)\n    ids=np.argsort(D,axis=1)[:,:min(vecinos,len(C))]\n    d=np.take_along_axis(D,ids,axis=1)\n    pesos=np.exp(-(d-d[:,0:1])/max(float(temperatura),1e-8))\n    return (pesos*tasas[ids]).sum(1)/pesos.sum(1)\n\nclass KMeansDetector:\n    def __init__(self,directorio_modelo='.'):\n        base=Path(directorio_modelo)\n        self.prep=joblib.load(base/'preprocesador_final.joblib')\n        with np.load(base/'modelo_kmeans_final.npz',allow_pickle=False) as datos:\n            self.m={k:datos[k] for k in datos.files}\n        if str(self.m['version'])!=VERSION: raise ValueError('Versión incompatible')\n    def predecir(self,ruta_imagen):\n        img=cv2.imread(str(ruta_imagen),cv2.IMREAD_COLOR)\n        if img is None: raise ValueError('Imagen ilegible')\n        x=self.prep['pca'].transform(self.prep['scaler'].transform(extraer(img)[None,:]))[:,:int(self.m['componentes'])].astype(np.float32)\n        s=float(puntuacion(x,self.m['centroides'],self.m['tasas'],bool(self.m['esferico']),int(self.m['vecinos']),float(self.m['temperatura']))[0])\n        u=float(self.m['umbral'])\n        return {'prediccion':'FAKE' if s>=u else 'REAL','puntuacion_ia':s,'umbral':u,'cerca_del_umbral':abs(s-u)<0.05,'resolucion_original':(img.shape[1],img.shape[0])}\n",
+    encoding="utf-8",
+)
+if "/content" not in sys.path:
+    sys.path.insert(0, "/content")
 import importlib
 import kmeans_v2_core as core
+
 importlib.reload(core)
 import cv2
-cv2.setNumThreads(1)
-print('Dimensiones:', len(core.extraer(np.zeros((256,256,3),np.uint8))))
 
-# Extracción: omitir si existe el caché de esta versión.
+cv2.setNumThreads(1)
+print("Dimensiones:", len(core.extraer(np.zeros((256, 256, 3), np.uint8))))
+
 from concurrent.futures import ThreadPoolExecutor
 from tqdm.auto import tqdm
 import os
+
 if not archivo_npz.exists():
-    arrays={}
-    dim=len(core.extraer(np.zeros((256,256,3),np.uint8)))
-    for nombre,filas in SPLITS.items():
-        X=np.empty((len(filas),dim),np.float32); y=np.empty(len(filas),np.int64); n=0
+    arrays = {}
+    dim = len(core.extraer(np.zeros((256, 256, 3), np.uint8)))
+    for nombre, filas in SPLITS.items():
+        X = np.empty((len(filas), dim), np.float32)
+        y = np.empty(len(filas), np.int64)
+        n = 0
         with ThreadPoolExecutor(max_workers=4) as pool:
-            # Lotes pequeños: no retener miles de tareas simultáneamente.
-            for inicio in tqdm(range(0,len(filas),128),desc=nombre):
-                lote=filas[inicio:inicio+128]
-                for v,(_,etiqueta) in zip(pool.map(core.extraer_ruta,(r for r,_ in lote)),lote):
-                    if v is not None and np.isfinite(v).all(): X[n]=v; y[n]=etiqueta; n+=1
-        assert set(y[:n])=={0,1},f'Falta clase: {nombre}'
-        print(nombre,n,'válidas;',len(filas)-n,'omitidas')
-        arrays['X_'+nombre]=X[:n]; arrays['y_'+nombre]=y[:n]
-    CACHE.mkdir(parents=True,exist_ok=True)
-    temporal=Path('/content/features_multiescala_v2.npz')
-    np.savez_compressed(temporal,version=core.VERSION,**arrays)
-    shutil.copy2(temporal,archivo_npz.with_suffix('.tmp'))
-    os.replace(archivo_npz.with_suffix('.tmp'),archivo_npz)
-    del arrays,X,y
-else: print('Caché existente:',archivo_npz)
+            for inicio in tqdm(range(0, len(filas), 128), desc=nombre):
+                lote = filas[inicio : inicio + 128]
+                for v, (_, etiqueta) in zip(
+                    pool.map(core.extraer_ruta, (r for r, _ in lote)), lote
+                ):
+                    if v is not None and np.isfinite(v).all():
+                        X[n] = v
+                        y[n] = etiqueta
+                        n += 1
+        assert set(y[:n]) == {0, 1}, f"Falta clase: {nombre}"
+        print(nombre, n, "válidas;", len(filas) - n, "omitidas")
+        arrays["X_" + nombre] = X[:n]
+        arrays["y_" + nombre] = y[:n]
+    CACHE.mkdir(parents=True, exist_ok=True)
+    temporal = Path("/content/features_multiescala_v2.npz")
+    np.savez_compressed(temporal, version=core.VERSION, **arrays)
+    shutil.copy2(temporal, archivo_npz.with_suffix(".tmp"))
+    os.replace(archivo_npz.with_suffix(".tmp"), archivo_npz)
+    del arrays, X, y
+else:
+    print("Caché existente:", archivo_npz)
 
 """## 4. Carga y reducción dimensional
 Ajustar StandardScaler y PCA solo con entrenamiento. Se evalúan distintas dimensiones, con escalado o normalización L2 según la configuración. El test no participa en la selección.
 """
 
-with np.load(archivo_npz,allow_pickle=False) as datos:
-    assert str(datos['version'])==core.VERSION
-    X_train,y_train=datos['X_train'],datos['y_train']
-    X_val,y_val=datos['X_val'],datos['y_val']
-    X_test,y_test=datos['X_test'],datos['y_test']
-for X,y in [(X_train,y_train),(X_val,y_val),(X_test,y_test)]:
-    assert len(X)==len(y) and set(y)=={0,1} and X.shape[1]==len(core.extraer(np.zeros((256,256,3),np.uint8)))
-    print(X.shape,np.bincount(y))
+with np.load(archivo_npz, allow_pickle=False) as datos:
+    assert str(datos["version"]) == core.VERSION
+    X_train, y_train = datos["X_train"], datos["y_train"]
+    X_val, y_val = datos["X_val"], datos["y_val"]
+    X_test, y_test = datos["X_test"], datos["y_test"]
+for X, y in [(X_train, y_train), (X_val, y_val), (X_test, y_test)]:
+    assert (
+        len(X) == len(y)
+        and set(y) == {0, 1}
+        and X.shape[1] == len(core.extraer(np.zeros((256, 256, 3), np.uint8)))
+    )
+    print(X.shape, np.bincount(y))
 
 import pandas as pd, joblib, time, json
 from sklearn.preprocessing import StandardScaler, normalize
 from sklearn.decomposition import PCA
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import f1_score, accuracy_score, confusion_matrix, classification_report, adjusted_rand_score
+from sklearn.metrics import (
+    f1_score,
+    accuracy_score,
+    confusion_matrix,
+    classification_report,
+    adjusted_rand_score,
+)
 from scipy.spatial.distance import cdist
 from sklearn.neighbors import NearestNeighbors
 from threadpoolctl import threadpool_limits
-scaler=StandardScaler()
+
+scaler = StandardScaler()
 with threadpool_limits(limits=4):
-    A=scaler.fit_transform(X_train).astype(np.float32)
-    pca=PCA(n_components=min(64,A.shape[1],len(A)-1),svd_solver='randomized',random_state=SEMILLA)
-    T=pca.fit_transform(A).astype(np.float32)
+    A = scaler.fit_transform(X_train).astype(np.float32)
+    pca = PCA(
+        n_components=min(64, A.shape[1], len(A) - 1),
+        svd_solver="randomized",
+        random_state=SEMILLA,
+    )
+    T = pca.fit_transform(A).astype(np.float32)
     del A
-    V=pca.transform(scaler.transform(X_val)).astype(np.float32)
-def muestra(y,n):
-    if n>=len(y): return np.arange(len(y))
-    return train_test_split(np.arange(len(y)),train_size=n,stratify=y,random_state=SEMILLA)[0]
-idx=muestra(y_train,N_BUSQUEDA)
+    V = pca.transform(scaler.transform(X_val)).astype(np.float32)
+
+
+def muestra(y, n):
+    if n >= len(y):
+        return np.arange(len(y))
+    return train_test_split(
+        np.arange(len(y)), train_size=n, stratify=y, random_state=SEMILLA
+    )[0]
+
+
+idx = muestra(y_train, N_BUSQUEDA)
 
 """## 5. DBSCAN desde cero
 Un punto núcleo tiene al menos min_samples vecinos (incluido él mismo) a distancia ≤ eps. Los núcleos conectados forman clústeres; los puntos frontera se asignan a un clúster alcanzable. El resto recibe -1. Para evitar memoria cuadrática, se calculan distancias en bloques y se limita el número de aristas almacenadas. La clasificación de imágenes nuevas es una extensión inductiva: vecino núcleo más cercano dentro de eps; fuera de eps se abstiene.
@@ -167,187 +227,423 @@ Un punto núcleo tiene al menos min_samples vecinos (incluido él mismo) a dista
 from scipy.spatial.distance import cdist
 from sklearn.metrics import accuracy_score, f1_score
 from collections import deque
+
+
 class DBSCANDesdeCero:
-    def __init__(self,eps,min_samples,max_aristas=MAX_ARISTAS):
-        self.eps=float(eps); self.min_samples=int(min_samples); self.max_aristas=max_aristas
-    def fit(self,X):
-        vecinos=[]; total=0
-        for inicio in range(0,len(X),128):
-            D=cdist(X[inicio:inicio+128],X,'sqeuclidean')
+    def __init__(self, eps, min_samples, max_aristas=MAX_ARISTAS):
+        self.eps = float(eps)
+        self.min_samples = int(min_samples)
+        self.max_aristas = max_aristas
+
+    def fit(self, X):
+        vecinos = []
+        total = 0
+        for inicio in range(0, len(X), 128):
+            D = cdist(X[inicio : inicio + 128], X, "sqeuclidean")
             for fila in D:
-                ids=np.flatnonzero(fila<=self.eps**2).astype(np.int32)
-                total+=len(ids)
-                if total>self.max_aristas: raise MemoryError('Grafo demasiado denso; reducir eps o muestra')
+                ids = np.flatnonzero(fila <= self.eps**2).astype(np.int32)
+                total += len(ids)
+                if total > self.max_aristas:
+                    raise MemoryError("Grafo demasiado denso; reducir eps o muestra")
                 vecinos.append(ids)
-        nucleo=np.array([len(v)>=self.min_samples for v in vecinos])
-        labels=np.full(len(X),-1,np.int32); grupo=0
+        nucleo = np.array([len(v) >= self.min_samples for v in vecinos])
+        labels = np.full(len(X), -1, np.int32)
+        grupo = 0
         for i in np.flatnonzero(nucleo):
-            if labels[i]!=-1: continue
-            labels[i]=grupo; cola=deque([i])
+            if labels[i] != -1:
+                continue
+            labels[i] = grupo
+            cola = deque([i])
             while cola:
-                j=cola.popleft()
+                j = cola.popleft()
                 for k in vecinos[j]:
-                    if labels[k]!=-1: continue
-                    labels[k]=grupo
-                    if nucleo[k]: cola.append(k)
-            grupo+=1
-        self.nucleo=nucleo; self.labels_=labels; self.core_X=X[nucleo].copy(); self.core_labels=labels[nucleo].copy()
-        self.n_clusters=grupo
+                    if labels[k] != -1:
+                        continue
+                    labels[k] = grupo
+                    if nucleo[k]:
+                        cola.append(k)
+            grupo += 1
+        self.nucleo = nucleo
+        self.labels_ = labels
+        self.core_X = X[nucleo].copy()
+        self.core_labels = labels[nucleo].copy()
+        self.n_clusters = grupo
         return self
-    def interpretar(self,y):
-        self.core_y=y[self.nucleo].copy()
-        self.tasas=np.array([(y[self.labels_==k].sum()+1)/(np.sum(self.labels_==k)+2) for k in range(self.n_clusters)])
+
+    def interpretar(self, y):
+        self.core_y = y[self.nucleo].copy()
+        self.tasas = np.array(
+            [
+                (y[self.labels_ == k].sum() + 1) / (np.sum(self.labels_ == k) + 2)
+                for k in range(self.n_clusters)
+            ]
+        )
         return self
-    def score(self,X):
-        return puntuar(X,self.core_X,self.core_labels,self.tasas,self.eps)
-def puntuar(X,C,L,tasas,eps):
-    s=np.full(len(X),np.nan); grupos=np.full(len(X),-1,dtype=int)
-    if not len(C): return s,grupos
-    for i in range(0,len(X),128):
-        D=cdist(X[i:i+128],C,'sqeuclidean'); j=D.argmin(1)
-        ok=D[np.arange(len(j)),j]<=eps**2
-        ids=i+np.flatnonzero(ok); grupos[ids]=L[j[ok]]; s[ids]=tasas[grupos[ids]]
-    return s,grupos
-def prediccion(s,u):
-    return np.where(np.isfinite(s),(s>=u).astype(int),-1)
-def medir(y,s,u):
-    pred=prediccion(s,u); ok=pred!=-1
-    return dict(accuracy=accuracy_score(y,pred), f1_macro=f1_score(y,pred,labels=[0,1],average='macro',zero_division=0), cobertura=float(ok.mean()),accuracy_cubierta=float(accuracy_score(y[ok],pred[ok])) if ok.any() else 0.)
-def elegir(y,s):
-    candidatos=[(medir(y,s,u),float(u)) for u in np.linspace(.25,.75,21)]
-    return max(candidatos,key=lambda p:(p[0]['f1_macro'],p[0]['accuracy'],-abs(p[1]-.5)))
-def espacio(X,d,l2):
-    Z=np.ascontiguousarray(X[:,:d]); return normalize(Z) if l2 else Z
-# Prueba pequeña: dos grupos densos y un punto aislado.
-z=np.array([[0,0],[0,.1],[.1,0],[5,5],[5,5.1],[5.1,5],[30,30]],np.float32)
-m=DBSCANDesdeCero(.25,3).fit(z)
-assert m.n_clusters==2 and m.labels_[-1]==-1
-print('Prueba DBSCAN correcta:',m.labels_)
+
+    def score(self, X):
+        return puntuar(X, self.core_X, self.core_labels, self.tasas, self.eps)
 
 
-def evidencia(X,C,L,cy,tasas,eps,k=15):
-    # Vecinos núcleo más cercanos; bloques para limitar RAM.
-    k=min(k,len(C)); assert k>0
-    global_s=[]; local_s=[]; nearest=[]; grupos=[]
-    for i in range(0,len(X),128):
-        D=cdist(X[i:i+128],C,'sqeuclidean')
-        ids=np.argpartition(D,k-1,axis=1)[:,:k]
-        dist=np.take_along_axis(D,ids,axis=1)
-        orden=np.argsort(dist,axis=1); ids=np.take_along_axis(ids,orden,axis=1); dist=np.take_along_axis(dist,orden,axis=1)
-        g=L[ids[:,0]]; r=np.sqrt(dist[:,0])/eps
-        # Voto local suave de etiquetas de entrenamiento, no del test.
-        pesos=np.exp(-(dist-dist[:,0:1])/max(eps**2*.25,1e-12))
-        votos=(pesos*cy[ids]).sum(1)/pesos.sum(1)
-        global_s.append(tasas[g]); local_s.append(votos); nearest.append(r); grupos.append(g)
-    return tuple(np.concatenate(a) for a in (global_s,local_s,nearest,grupos))
+def puntuar(X, C, L, tasas, eps):
+    s = np.full(len(X), np.nan)
+    grupos = np.full(len(X), -1, dtype=int)
+    if not len(C):
+        return s, grupos
+    for i in range(0, len(X), 128):
+        D = cdist(X[i : i + 128], C, "sqeuclidean")
+        j = D.argmin(1)
+        ok = D[np.arange(len(j)), j] <= eps**2
+        ids = i + np.flatnonzero(ok)
+        grupos[ids] = L[j[ok]]
+        s[ids] = tasas[grupos[ids]]
+    return s, grupos
 
-def aplicar(ev,modo,radio):
-    global_s,local_s,r,g=ev
-    s=global_s.copy() if modo=='estricto' else (0.25*global_s+0.75*local_s)
-    s[r>radio]=np.nan
-    return s,np.where(r<=radio,g,-1)
 
-def evaluar_variantes(y,ev):
-    for modo,radio in [('estricto',1.),('hibrido',1.),('hibrido',2.),('hibrido',float('inf'))]:
-        s,_=aplicar(ev,modo,radio); met,u=elegir(y,s)
-        yield dict(modo=modo,radio=radio,umbral=u,**met)
+def prediccion(s, u):
+    return np.where(np.isfinite(s), (s >= u).astype(int), -1)
+
+
+def medir(y, s, u):
+    pred = prediccion(s, u)
+    ok = pred != -1
+    return dict(
+        accuracy=accuracy_score(y, pred),
+        f1_macro=f1_score(y, pred, labels=[0, 1], average="macro", zero_division=0),
+        cobertura=float(ok.mean()),
+        accuracy_cubierta=float(accuracy_score(y[ok], pred[ok])) if ok.any() else 0.0,
+    )
+
+
+def elegir(y, s):
+    candidatos = [(medir(y, s, u), float(u)) for u in np.linspace(0.25, 0.75, 21)]
+    return max(
+        candidatos, key=lambda p: (p[0]["f1_macro"], p[0]["accuracy"], -abs(p[1] - 0.5))
+    )
+
+
+def espacio(X, d, l2):
+    Z = np.ascontiguousarray(X[:, :d])
+    return normalize(Z) if l2 else Z
+
+
+z = np.array(
+    [[0, 0], [0, 0.1], [0.1, 0], [5, 5], [5, 5.1], [5.1, 5], [30, 30]], np.float32
+)
+m = DBSCANDesdeCero(0.25, 3).fit(z)
+assert m.n_clusters == 2 and m.labels_[-1] == -1
+print("Prueba DBSCAN correcta:", m.labels_)
+
+
+def evidencia(X, C, L, cy, tasas, eps, k=15):
+    k = min(k, len(C))
+    assert k > 0
+    global_s = []
+    local_s = []
+    nearest = []
+    grupos = []
+    for i in range(0, len(X), 128):
+        D = cdist(X[i : i + 128], C, "sqeuclidean")
+        ids = np.argpartition(D, k - 1, axis=1)[:, :k]
+        dist = np.take_along_axis(D, ids, axis=1)
+        orden = np.argsort(dist, axis=1)
+        ids = np.take_along_axis(ids, orden, axis=1)
+        dist = np.take_along_axis(dist, orden, axis=1)
+        g = L[ids[:, 0]]
+        r = np.sqrt(dist[:, 0]) / eps
+        pesos = np.exp(-(dist - dist[:, 0:1]) / max(eps**2 * 0.25, 1e-12))
+        votos = (pesos * cy[ids]).sum(1) / pesos.sum(1)
+        global_s.append(tasas[g])
+        local_s.append(votos)
+        nearest.append(r)
+        grupos.append(g)
+    return tuple(np.concatenate(a) for a in (global_s, local_s, nearest, grupos))
+
+
+def aplicar(ev, modo, radio):
+    global_s, local_s, r, g = ev
+    s = global_s.copy() if modo == "estricto" else (0.25 * global_s + 0.75 * local_s)
+    s[r > radio] = np.nan
+    return s, np.where(r <= radio, g, -1)
+
+
+def evaluar_variantes(y, ev):
+    for modo, radio in [
+        ("estricto", 1.0),
+        ("hibrido", 1.0),
+        ("hibrido", 2.0),
+        ("hibrido", float("inf")),
+    ]:
+        s, _ = aplicar(ev, modo, radio)
+        met, u = elegir(y, s)
+        yield dict(modo=modo, radio=radio, umbral=u, **met)
+
 
 """## 6. Búsqueda y entrenamiento
 Se comparan DBSCAN estricto y una variante híbrida con voto local de hasta 15 núcleos. El radio de aceptación es 1×, 2× o ilimitado para el híbrido; fuera de eps no se afirma pertenencia DBSCAN. Se elige por F1 macro global (abstenciones penalizadas), después accuracy. Se conserva el candidato de búsqueda si ampliar la muestra empeora la validación. No se usan etiquetas de prueba.
 """
 
 import matplotlib.pyplot as plt
-resultados=[]; mejores={}; modelos={}
-def registrar(m,Z,W,y,params,etapa):
-    ev=evidencia(W,m.core_X,m.core_labels,m.core_y,m.tasas,m.eps,N_VECINOS)
-    filas=[]
-    for met in evaluar_variantes(y_val,ev):
-        fila=dict(**params,etapa=etapa,clusters=m.n_clusters,ruido=float((m.labels_==-1).mean()),**met)
-        filas.append(fila); modo=fila['modo']; clave=(fila['f1_macro'],fila['accuracy'])
-        if modo not in mejores or clave>mejores[modo][0]:
-            mejores[modo]=(clave,m,fila,Z.copy(),y.copy())
-    return filas
-with threadpool_limits(limits=4):
-    for d in sorted(set(min(pca.n_components_,d) for d in (8,16,32,64))):
-        for l2 in (False,True):
-            Z=espacio(T[idx],d,l2); W=espacio(V,d,l2)
-            dd,_=NearestNeighbors(n_neighbors=10,algorithm='brute',n_jobs=4).fit(Z).kneighbors(Z)
-            if d==16 and not l2:
-                plt.figure(figsize=(8,3)); plt.plot(np.sort(dd[:,4])); plt.title('k-distance (min_samples=5)'); plt.xlabel('Puntos ordenados'); plt.ylabel('Distancia'); plt.show()
-            for mins in (5,10):
-                for q in (.35,.55,.75):
-                    eps=max(float(np.quantile(dd[:,mins-1],q)),1e-8)
-                    try: m=DBSCANDesdeCero(eps,mins).fit(Z).interpretar(y_train[idx])
-                    except MemoryError: continue
-                    if not m.n_clusters: continue
-                    resultados.extend(registrar(m,Z,W,y_train[idx],dict(d=d,l2=l2,mins=mins,q=q,eps=eps,n=len(Z)),'busqueda'))
-                    print(d,l2,mins,q,m.n_clusters,flush=True)
-assert resultados,'No se hallaron grupos; revisar eps y muestra.'
-tabla=pd.DataFrame(resultados).sort_values(['f1_macro','accuracy'],ascending=False)
-tabla.to_csv(CARPETA_RESPALDO/'busqueda.csv',index=False); display(tabla.head(12))
 
-idxf=muestra(y_train,N_FINAL); finalistas=[]
-# Seleccionar configuraciones de ambos modos sin repetir agrupamientos.
-configs=pd.concat([tabla[tabla.modo==modo].head(4) for modo in ('estricto','hibrido')]).drop_duplicates(['d','l2','mins','q'])
+resultados = []
+mejores = {}
+modelos = {}
+
+
+def registrar(m, Z, W, y, params, etapa):
+    ev = evidencia(W, m.core_X, m.core_labels, m.core_y, m.tasas, m.eps, N_VECINOS)
+    filas = []
+    for met in evaluar_variantes(y_val, ev):
+        fila = dict(
+            **params,
+            etapa=etapa,
+            clusters=m.n_clusters,
+            ruido=float((m.labels_ == -1).mean()),
+            **met,
+        )
+        filas.append(fila)
+        modo = fila["modo"]
+        clave = (fila["f1_macro"], fila["accuracy"])
+        if modo not in mejores or clave > mejores[modo][0]:
+            mejores[modo] = (clave, m, fila, Z.copy(), y.copy())
+    return filas
+
+
+with threadpool_limits(limits=4):
+    for d in sorted(set(min(pca.n_components_, d) for d in (8, 16, 32, 64))):
+        for l2 in (False, True):
+            Z = espacio(T[idx], d, l2)
+            W = espacio(V, d, l2)
+            dd, _ = (
+                NearestNeighbors(n_neighbors=10, algorithm="brute", n_jobs=4)
+                .fit(Z)
+                .kneighbors(Z)
+            )
+            if d == 16 and not l2:
+                plt.figure(figsize=(8, 3))
+                plt.plot(np.sort(dd[:, 4]))
+                plt.title("k-distance (min_samples=5)")
+                plt.xlabel("Puntos ordenados")
+                plt.ylabel("Distancia")
+                plt.show()
+            for mins in (5, 10):
+                for q in (0.35, 0.55, 0.75):
+                    eps = max(float(np.quantile(dd[:, mins - 1], q)), 1e-8)
+                    try:
+                        m = DBSCANDesdeCero(eps, mins).fit(Z).interpretar(y_train[idx])
+                    except MemoryError:
+                        continue
+                    if not m.n_clusters:
+                        continue
+                    resultados.extend(
+                        registrar(
+                            m,
+                            Z,
+                            W,
+                            y_train[idx],
+                            dict(d=d, l2=l2, mins=mins, q=q, eps=eps, n=len(Z)),
+                            "busqueda",
+                        )
+                    )
+                    print(d, l2, mins, q, m.n_clusters, flush=True)
+assert resultados, "No se hallaron grupos; revisar eps y muestra."
+tabla = pd.DataFrame(resultados).sort_values(["f1_macro", "accuracy"], ascending=False)
+tabla.to_csv(CARPETA_RESPALDO / "busqueda.csv", index=False)
+display(tabla.head(12))
+
+idxf = muestra(y_train, N_FINAL)
+finalistas = []
+configs = pd.concat(
+    [tabla[tabla.modo == modo].head(4) for modo in ("estricto", "hibrido")]
+).drop_duplicates(["d", "l2", "mins", "q"])
 with threadpool_limits(limits=4):
     for r in configs.itertuples():
-        Z=espacio(T[idxf],r.d,r.l2); W=espacio(V,r.d,r.l2)
-        dd,_=NearestNeighbors(n_neighbors=r.mins,algorithm='brute',n_jobs=4).fit(Z).kneighbors(Z)
-        eps=max(float(np.quantile(dd[:,-1],r.q)),1e-8)
-        try: m=DBSCANDesdeCero(eps,r.mins).fit(Z).interpretar(y_train[idxf])
-        except MemoryError: continue
-        if not m.n_clusters: continue
-        finalistas.extend(registrar(m,Z,W,y_train[idxf],dict(d=r.d,l2=r.l2,mins=r.mins,q=r.q,eps=eps,n=len(Z)),'final'))
-pd.DataFrame(finalistas).to_csv(CARPETA_RESPALDO/'finalistas.csv',index=False)
-_,modelo,config,Z_graf,y_graf=mejores['hibrido']
-for modo,(_,m,fila,_,_) in mejores.items():
-    np.savez_compressed(CARPETA_RESPALDO/f'modelo_{modo}.npz',version=core.VERSION,version_db=VERSION_DB,C=m.core_X,L=m.core_labels,cy=m.core_y,tasas=m.tasas,eps=m.eps,d=fila['d'],l2=fila['l2'],umbral=fila['umbral'],modo=modo,radio=fila['radio'],k=N_VECINOS)
-    print('Modelo guardado:',fila)
-joblib.dump({'scaler':scaler,'pca':pca},CARPETA_RESPALDO/'preprocesador.joblib')
+        Z = espacio(T[idxf], r.d, r.l2)
+        W = espacio(V, r.d, r.l2)
+        dd, _ = (
+            NearestNeighbors(n_neighbors=r.mins, algorithm="brute", n_jobs=4)
+            .fit(Z)
+            .kneighbors(Z)
+        )
+        eps = max(float(np.quantile(dd[:, -1], r.q)), 1e-8)
+        try:
+            m = DBSCANDesdeCero(eps, r.mins).fit(Z).interpretar(y_train[idxf])
+        except MemoryError:
+            continue
+        if not m.n_clusters:
+            continue
+        finalistas.extend(
+            registrar(
+                m,
+                Z,
+                W,
+                y_train[idxf],
+                dict(d=r.d, l2=r.l2, mins=r.mins, q=r.q, eps=eps, n=len(Z)),
+                "final",
+            )
+        )
+pd.DataFrame(finalistas).to_csv(CARPETA_RESPALDO / "finalistas.csv", index=False)
+_, modelo, config, Z_graf, y_graf = mejores["hibrido"]
+for modo, (_, m, fila, _, _) in mejores.items():
+    np.savez_compressed(
+        CARPETA_RESPALDO / f"modelo_{modo}.npz",
+        version=core.VERSION,
+        version_db=VERSION_DB,
+        C=m.core_X,
+        L=m.core_labels,
+        cy=m.core_y,
+        tasas=m.tasas,
+        eps=m.eps,
+        d=fila["d"],
+        l2=fila["l2"],
+        umbral=fila["umbral"],
+        modo=modo,
+        radio=fila["radio"],
+        k=N_VECINOS,
+    )
+    print("Modelo guardado:", fila)
+joblib.dump({"scaler": scaler, "pca": pca}, CARPETA_RESPALDO / "preprocesador.joblib")
 
 """## 7. Evaluación final y diagnóstico gráfico
 Se reportan ambos modos sobre el mismo test, incluyendo abstenciones. El modo híbrido no debe presentarse como DBSCAN puro. La comparación histórica es exploratoria porque el test ya se consultó al mejorar el método.
 """
 
 from sklearn.metrics import precision_score, recall_score, roc_auc_score, roc_curve
-with threadpool_limits(limits=4): E=pca.transform(scaler.transform(X_test)).astype(np.float32)
-metricas_modos={}; scores={}
-for modo,(_,m,fila,_,_) in mejores.items():
-    ev=evidencia(espacio(E,fila['d'],fila['l2']),m.core_X,m.core_labels,m.core_y,m.tasas,m.eps,N_VECINOS)
-    s,g=aplicar(ev,modo,fila['radio']); scores[modo]=s
-    y_pred=prediccion(s,fila['umbral']); ok=y_pred!=-1
-    met=medir(y_test,s,fila['umbral'])
-    met.update(precision_ia=float(precision_score(y_test,y_pred,labels=[1],average='micro',zero_division=0)),recall_ia=float(recall_score(y_test,y_pred,labels=[1],average='micro',zero_division=0)),f1_ia=float(f1_score(y_test,y_pred,labels=[1],average='micro',zero_division=0)))
-    met['roc_auc_cubierto']=float(roc_auc_score(y_test[ok],s[ok])) if len(np.unique(y_test[ok]))==2 else None
-    metricas_modos[modo]=met
-    print(modo,met); print(classification_report(y_test,y_pred,labels=[0,1],target_names=['REAL','FAKE'],zero_division=0))
-    cm=np.array([[np.sum((y_test==a)&(y_pred==b)) for b in (0,1,-1)] for a in (0,1)])
-    fig,ax=plt.subplots(figsize=(7,4)); ax.imshow(cm,cmap='Blues'); ax.set(xticks=[0,1,2],yticks=[0,1],xticklabels=['REAL','FAKE','INDETERMINADO'],yticklabels=['REAL','FAKE'],xlabel='Predicción',ylabel='Clase verdadera',title=modo)
+
+with threadpool_limits(limits=4):
+    E = pca.transform(scaler.transform(X_test)).astype(np.float32)
+metricas_modos = {}
+scores = {}
+for modo, (_, m, fila, _, _) in mejores.items():
+    ev = evidencia(
+        espacio(E, fila["d"], fila["l2"]),
+        m.core_X,
+        m.core_labels,
+        m.core_y,
+        m.tasas,
+        m.eps,
+        N_VECINOS,
+    )
+    s, g = aplicar(ev, modo, fila["radio"])
+    scores[modo] = s
+    y_pred = prediccion(s, fila["umbral"])
+    ok = y_pred != -1
+    met = medir(y_test, s, fila["umbral"])
+    met.update(
+        precision_ia=float(
+            precision_score(
+                y_test, y_pred, labels=[1], average="micro", zero_division=0
+            )
+        ),
+        recall_ia=float(
+            recall_score(y_test, y_pred, labels=[1], average="micro", zero_division=0)
+        ),
+        f1_ia=float(
+            f1_score(y_test, y_pred, labels=[1], average="micro", zero_division=0)
+        ),
+    )
+    met["roc_auc_cubierto"] = (
+        float(roc_auc_score(y_test[ok], s[ok]))
+        if len(np.unique(y_test[ok])) == 2
+        else None
+    )
+    metricas_modos[modo] = met
+    print(modo, met)
+    print(
+        classification_report(
+            y_test,
+            y_pred,
+            labels=[0, 1],
+            target_names=["REAL", "FAKE"],
+            zero_division=0,
+        )
+    )
+    cm = np.array(
+        [[np.sum((y_test == a) & (y_pred == b)) for b in (0, 1, -1)] for a in (0, 1)]
+    )
+    fig, ax = plt.subplots(figsize=(7, 4))
+    ax.imshow(cm, cmap="Blues")
+    ax.set(
+        xticks=[0, 1, 2],
+        yticks=[0, 1],
+        xticklabels=["REAL", "FAKE", "INDETERMINADO"],
+        yticklabels=["REAL", "FAKE"],
+        xlabel="Predicción",
+        ylabel="Clase verdadera",
+        title=modo,
+    )
     for i in range(2):
-        for j in range(3): ax.text(j,i,cm[i,j],ha='center',va='center',color='white' if cm[i,j]>cm.max()/2 else 'black')
+        for j in range(3):
+            ax.text(
+                j,
+                i,
+                cm[i, j],
+                ha="center",
+                va="center",
+                color="white" if cm[i, j] > cm.max() / 2 else "black",
+            )
     plt.show()
-    (CARPETA_RESPALDO/f'metricas_{modo}.json').write_text(json.dumps(met,indent=2))
-    plt.figure(figsize=(8,3))
-    for clase in (0,1): plt.hist(s[(y_test==clase)&ok],bins=np.linspace(0,1,26),alpha=.55,label=['REAL','FAKE'][clase])
-    plt.axvline(fila['umbral'],ls='--',color='black'); plt.title(f'Distribución de puntuaciones — {modo}'); plt.legend(); plt.show()
-plt.figure(figsize=(6,5))
-for modo,s in scores.items():
-    ok=np.isfinite(s)
-    if len(np.unique(y_test[ok]))==2:
-        fpr,tpr,_=roc_curve(y_test[ok],s[ok]); plt.plot(fpr,tpr,label=f'{modo} (cobertura {ok.mean():.1%})')
-plt.plot([0,1],[0,1],'--'); plt.xlabel('Falsos positivos'); plt.ylabel('Verdaderos positivos'); plt.title('ROC solo sobre predicciones cubiertas'); plt.legend(); plt.show()
-claves=['accuracy','precision_ia','recall_ia','f1_ia','f1_macro','cobertura']; comp=pd.DataFrame(metricas_modos).reindex(claves)
-km=CACHE/'metricas.json'
+    (CARPETA_RESPALDO / f"metricas_{modo}.json").write_text(json.dumps(met, indent=2))
+    plt.figure(figsize=(8, 3))
+    for clase in (0, 1):
+        plt.hist(
+            s[(y_test == clase) & ok],
+            bins=np.linspace(0, 1, 26),
+            alpha=0.55,
+            label=["REAL", "FAKE"][clase],
+        )
+    plt.axvline(fila["umbral"], ls="--", color="black")
+    plt.title(f"Distribución de puntuaciones — {modo}")
+    plt.legend()
+    plt.show()
+plt.figure(figsize=(6, 5))
+for modo, s in scores.items():
+    ok = np.isfinite(s)
+    if len(np.unique(y_test[ok])) == 2:
+        fpr, tpr, _ = roc_curve(y_test[ok], s[ok])
+        plt.plot(fpr, tpr, label=f"{modo} (cobertura {ok.mean():.1%})")
+plt.plot([0, 1], [0, 1], "--")
+plt.xlabel("Falsos positivos")
+plt.ylabel("Verdaderos positivos")
+plt.title("ROC solo sobre predicciones cubiertas")
+plt.legend()
+plt.show()
+claves = ["accuracy", "precision_ia", "recall_ia", "f1_ia", "f1_macro", "cobertura"]
+comp = pd.DataFrame(metricas_modos).reindex(claves)
+km = CACHE / "metricas.json"
 if km.exists():
-    anterior=pd.read_json(km,typ='series'); comp['K-Means v2']=anterior.reindex(claves); comp.loc['cobertura','K-Means v2']=1.
-display(comp); comp.to_csv(CARPETA_RESPALDO/'comparacion.csv'); comp.plot.bar(figsize=(10,4),ylim=(0,1),rot=20); plt.tight_layout(); plt.show()
-# Diagnóstico del agrupamiento del candidato híbrido.
-plt.figure(figsize=(7,5)); plt.scatter(Z_graf[:,0],Z_graf[:,1],c=modelo.labels_,s=5,cmap='tab20',alpha=.6); plt.title('Clústeres DBSCAN (primeras dos componentes; -1 = ruido)'); plt.colorbar(); plt.show()
-conteo=pd.crosstab(pd.Series(modelo.labels_,name='cluster'),pd.Series(y_graf,name='clase')).reindex(columns=[0,1],fill_value=0); conteo.columns=['REAL','FAKE']; orden=conteo.sum(1).nlargest(20).index
-conteo.loc[orden].plot.bar(stacked=True,figsize=(11,4),title='Composición de los 20 grupos más grandes (incluye ruido)'); plt.tight_layout(); plt.show()
-plt.figure(figsize=(8,5))
-for modo,sub in tabla.groupby('modo'): plt.scatter(sub.cobertura,sub.f1_macro,label=modo,alpha=.5)
-plt.xlabel('Cobertura validación'); plt.ylabel('F1 macro validación'); plt.legend(); plt.title('Búsqueda: cobertura vs rendimiento'); plt.show()
+    anterior = pd.read_json(km, typ="series")
+    comp["K-Means v2"] = anterior.reindex(claves)
+    comp.loc["cobertura", "K-Means v2"] = 1.0
+display(comp)
+comp.to_csv(CARPETA_RESPALDO / "comparacion.csv")
+comp.plot.bar(figsize=(10, 4), ylim=(0, 1), rot=20)
+plt.tight_layout()
+plt.show()
+plt.figure(figsize=(7, 5))
+plt.scatter(Z_graf[:, 0], Z_graf[:, 1], c=modelo.labels_, s=5, cmap="tab20", alpha=0.6)
+plt.title("Clústeres DBSCAN (primeras dos componentes; -1 = ruido)")
+plt.colorbar()
+plt.show()
+conteo = pd.crosstab(
+    pd.Series(modelo.labels_, name="cluster"), pd.Series(y_graf, name="clase")
+).reindex(columns=[0, 1], fill_value=0)
+conteo.columns = ["REAL", "FAKE"]
+orden = conteo.sum(1).nlargest(20).index
+conteo.loc[orden].plot.bar(
+    stacked=True,
+    figsize=(11, 4),
+    title="Composición de los 20 grupos más grandes (incluye ruido)",
+)
+plt.tight_layout()
+plt.show()
+plt.figure(figsize=(8, 5))
+for modo, sub in tabla.groupby("modo"):
+    plt.scatter(sub.cobertura, sub.f1_macro, label=modo, alpha=0.5)
+plt.xlabel("Cobertura validación")
+plt.ylabel("F1 macro validación")
+plt.legend()
+plt.title("Búsqueda: cobertura vs rendimiento")
+plt.show()
 
 """## 8. Imágenes externas
 Ejecutar montaje, configuración, módulo extractor y sección 5 para restaurar sin entrenar. Se muestran ambos modelos guardados. En el híbrido, una imagen fuera de eps se identifica como extrapolación, no como miembro de un clúster DBSCAN.
@@ -358,33 +654,93 @@ import matplotlib.pyplot as plt
 import joblib
 from scipy.spatial.distance import cdist
 from sklearn.preprocessing import normalize
-prep=joblib.load(CARPETA_RESPALDO/'preprocesador.joblib')
-saves={}
-for modo in ('estricto','hibrido'):
-    with np.load(CARPETA_RESPALDO/f'modelo_{modo}.npz',allow_pickle=False) as f: saves[modo]={k:f[k] for k in f.files}
-    assert str(saves[modo]['version_db'])==VERSION_DB and str(saves[modo]['version'])==core.VERSION
+
+prep = joblib.load(CARPETA_RESPALDO / "preprocesador.joblib")
+saves = {}
+for modo in ("estricto", "hibrido"):
+    with np.load(CARPETA_RESPALDO / f"modelo_{modo}.npz", allow_pickle=False) as f:
+        saves[modo] = {k: f[k] for k in f.files}
+    assert (
+        str(saves[modo]["version_db"]) == VERSION_DB
+        and str(saves[modo]["version"]) == core.VERSION
+    )
 for nombre in files.upload():
-    img=cv2.imread(nombre)
-    if img is None: print('Imagen ilegible:',nombre); continue
-    x=prep['pca'].transform(prep['scaler'].transform(core.extraer(img)[None,:])).astype(np.float32)
-    fig,ax=plt.subplots(1,3,figsize=(15,4)); ax[0].imshow(cv2.cvtColor(img,cv2.COLOR_BGR2RGB)); ax[0].set_title('Original'); ax[0].axis('off')
-    gray=cv2.cvtColor(core.resize(img),cv2.COLOR_BGR2GRAY)/255.; ax[1].imshow(np.log1p(np.abs(np.fft.fftshift(np.fft.fft2(gray)))),cmap='magma'); ax[1].set_title('FFT 256 × 256'); ax[1].axis('off')
+    img = cv2.imread(nombre)
+    if img is None:
+        print("Imagen ilegible:", nombre)
+        continue
+    x = (
+        prep["pca"]
+        .transform(prep["scaler"].transform(core.extraer(img)[None, :]))
+        .astype(np.float32)
+    )
+    fig, ax = plt.subplots(1, 3, figsize=(15, 4))
+    ax[0].imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+    ax[0].set_title("Original")
+    ax[0].axis("off")
+    gray = cv2.cvtColor(core.resize(img), cv2.COLOR_BGR2GRAY) / 255.0
+    ax[1].imshow(np.log1p(np.abs(np.fft.fftshift(np.fft.fft2(gray)))), cmap="magma")
+    ax[1].set_title("FFT 256 × 256")
+    ax[1].axis("off")
     diagnosticos = {}
-    for i,(modo,a) in enumerate(saves.items()):
-        Z=espacio(x,int(a['d']),bool(a['l2'])); ev=evidencia(Z,a['C'],a['L'],a['cy'],a['tasas'],float(a['eps']),int(a['k'])); s,g=aplicar(ev,modo,float(a['radio'])); u=float(a['umbral']); r=float(ev[2][0]); resultado='INDETERMINADO' if not np.isfinite(s[0]) else ('FAKE' if s[0]>=u else 'REAL')
+    for i, (modo, a) in enumerate(saves.items()):
+        Z = espacio(x, int(a["d"]), bool(a["l2"]))
+        ev = evidencia(
+            Z, a["C"], a["L"], a["cy"], a["tasas"], float(a["eps"]), int(a["k"])
+        )
+        s, g = aplicar(ev, modo, float(a["radio"]))
+        u = float(a["umbral"])
+        r = float(ev[2][0])
+        resultado = (
+            "INDETERMINADO"
+            if not np.isfinite(s[0])
+            else ("FAKE" if s[0] >= u else "REAL")
+        )
         diagnosticos[modo] = (resultado, float(s[0]), u, r)
-        nota='; fuera de eps' if r>1 else ''; print(nombre,modo,resultado,'score:',s[0],'umbral:',u,'distancia/eps:',r,nota)
-        ax[2].barh(i,float(s[0]) if np.isfinite(s[0]) else 0,alpha=.7); ax[2].plot([u,u],[i-.35,i+.35],'k--'); ax[2].text(.02,i,resultado+nota,va='center')
-    ax[2].set(yticks=[0,1],yticklabels=['DBSCAN estricto','DBSCAN + vecinos'],xlim=(0,1),title='Puntuación IA (no probabilidad)')
-    etiquetas = {'REAL':'REAL (fotografía)', 'FAKE':'FAKE (generada por IA)', 'INDETERMINADO':'INDETERMINADO'}
-    estricto, hibrido = diagnosticos['estricto'], diagnosticos['hibrido']
-    fig.suptitle(f"DBSCAN estricto: {etiquetas[estricto[0]]}   |   DBSCAN + vecinos: {etiquetas[hibrido[0]]}", fontsize=15, fontweight='bold')
-    fig.tight_layout(rect=(0,0,1,.88)); plt.show()
-    for modo,(resultado,puntuacion,umbral,radio) in diagnosticos.items():
-        valor = f'{puntuacion:.2%}' if np.isfinite(puntuacion) else 'no disponible'
-        print(f"{modo.upper()}: {etiquetas[resultado]} | Puntuación IA: {valor} | Umbral: {umbral:.2%}")
+        nota = "; fuera de eps" if r > 1 else ""
+        print(
+            nombre,
+            modo,
+            resultado,
+            "score:",
+            s[0],
+            "umbral:",
+            u,
+            "distancia/eps:",
+            r,
+            nota,
+        )
+        ax[2].barh(i, float(s[0]) if np.isfinite(s[0]) else 0, alpha=0.7)
+        ax[2].plot([u, u], [i - 0.35, i + 0.35], "k--")
+        ax[2].text(0.02, i, resultado + nota, va="center")
+    ax[2].set(
+        yticks=[0, 1],
+        yticklabels=["DBSCAN estricto", "DBSCAN + vecinos"],
+        xlim=(0, 1),
+        title="Puntuación IA (no probabilidad)",
+    )
+    etiquetas = {
+        "REAL": "REAL (fotografía)",
+        "FAKE": "FAKE (generada por IA)",
+        "INDETERMINADO": "INDETERMINADO",
+    }
+    estricto, hibrido = diagnosticos["estricto"], diagnosticos["hibrido"]
+    fig.suptitle(
+        f"DBSCAN estricto: {etiquetas[estricto[0]]}   |   DBSCAN + vecinos: {etiquetas[hibrido[0]]}",
+        fontsize=15,
+        fontweight="bold",
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.88))
+    plt.show()
+    for modo, (resultado, puntuacion, umbral, radio) in diagnosticos.items():
+        valor = f"{puntuacion:.2%}" if np.isfinite(puntuacion) else "no disponible"
+        print(
+            f"{modo.upper()}: {etiquetas[resultado]} | Puntuación IA: {valor} | Umbral: {umbral:.2%}"
+        )
     if estricto[0] != hibrido[0]:
-        print('Los métodos discrepan. No se trata de una confirmación del origen de la imagen.')
+        print(
+            "Los métodos discrepan. No se trata de una confirmación del origen de la imagen."
+        )
 
 """## 9. Exportar modelo para despliegue
 Ejecutar después de entrenar o en otra sesión tras montar Drive. Exporta ambos modelos, extractor, preprocesador, predictor, dependencias y métricas disponibles. No vuelve a entrenar. Comprueba la carga con una imagen sintética antes de empaquetar.
@@ -393,39 +749,67 @@ Ejecutar después de entrenar o en otra sesión tras montar Drive. Exporta ambos
 from pathlib import Path
 import shutil, zipfile, tempfile, sys, json, importlib.metadata as md
 from google.colab import files
-BASE = Path('/content/drive/MyDrive/dataScience')
-CARPETA_RESPALDO = BASE / 'Proyecto_IA_vs_REAL_v4_DBSCAN_256_v2'
-artefactos = ['modelo_estricto.npz','modelo_hibrido.npz','preprocesador.joblib']
+
+BASE = Path("/content/drive/MyDrive/dataScience")
+CARPETA_RESPALDO = BASE / "Proyecto_IA_vs_REAL_v4_DBSCAN_256_v2"
+artefactos = ["modelo_estricto.npz", "modelo_hibrido.npz", "preprocesador.joblib"]
 for nombre in artefactos:
-    if not (CARPETA_RESPALDO/nombre).is_file():
-        raise FileNotFoundError(f'Falta {nombre}; entrenar primero en sección 6.')
+    if not (CARPETA_RESPALDO / nombre).is_file():
+        raise FileNotFoundError(f"Falta {nombre}; entrenar primero en sección 6.")
 with tempfile.TemporaryDirectory() as tmp:
-    carpeta=Path(tmp)
-    for nombre in artefactos: shutil.copy2(CARPETA_RESPALDO/nombre,carpeta/nombre)
-    (carpeta/'dbscan_features.py').write_text("import cv2\nimport numpy as np\nfrom pathlib import Path\nimport joblib\n\nVERSION = 'multiescala_v2'\nSIZE = 256\nY, X = np.indices((SIZE, SIZE))\nRAD = np.minimum((np.hypot(Y-128, X-128)/np.hypot(128,128)*32).astype(int),31).ravel()\nRAD_N = np.maximum(np.bincount(RAD,minlength=32),1)\n\ndef resize(img):\n    return cv2.resize(img,(SIZE,SIZE), interpolation=cv2.INTER_AREA if max(img.shape[:2])>=SIZE else cv2.INTER_CUBIC)\n\ndef stats(a):\n    return np.array([a.mean(),a.std(),*np.percentile(a,[10,50,90,99])],dtype=np.float32)\n\ndef vista(img):\n    img=resize(img)\n    g=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY).astype(np.float32)/255\n    f=np.log1p(np.abs(np.fft.fftshift(np.fft.fft2(g)))).astype(np.float32)\n    radial=np.bincount(RAD,weights=f.ravel(),minlength=32)/RAD_N\n    radial2=np.bincount(RAD,weights=f.ravel()**2,minlength=32)/RAD_N\n    partes=[cv2.resize(f,(16,16),interpolation=cv2.INTER_AREA).ravel(),radial,np.sqrt(np.maximum(radial2-radial**2,0))]\n    for k in (3,5,7):\n        r=np.abs(g-cv2.GaussianBlur(g,(k,k),0))\n        partes.extend([cv2.resize(r,(8,8),interpolation=cv2.INTER_AREA).ravel(),stats(r)])\n    c=g[1:-1,1:-1]; lbp=np.zeros(c.shape,np.uint8)\n    for i,(dy,dx) in enumerate([(0,0),(0,1),(0,2),(1,2),(2,2),(2,1),(2,0),(1,0)]):\n        lbp |= ((g[dy:dy+c.shape[0],dx:dx+c.shape[1]]>=c).astype(np.uint8)<<i)\n    partes.append(np.bincount(lbp.ravel(),minlength=256)/lbp.size)\n    d=np.log1p(np.abs(cv2.dct(g)))\n    partes.append(cv2.resize(d,(16,16),interpolation=cv2.INTER_AREA).ravel())\n    hsv=cv2.cvtColor(img,cv2.COLOR_BGR2HSV).astype(np.float32)/np.array([179,255,255],np.float32)\n    partes.extend([stats(hsv[:,:,i]) for i in range(3)])\n    return np.concatenate(partes).astype(np.float32)\n\ndef extraer(img):\n    h,w=img.shape[:2]; lado=min(h,w,SIZE)\n    posiciones=[(0,0),(0,w-lado),(h-lado,0),(h-lado,w-lado),((h-lado)//2,(w-lado)//2)]\n    # Evita recalcular recortes idénticos en imágenes pequeñas, conservando sus pesos.\n    cache={}\n    for y,x in posiciones:\n        if (y,x) not in cache: cache[y,x]=vista(img[y:y+lado,x:x+lado])\n    locales=np.stack([cache[pos] for pos in posiciones])\n    return np.concatenate([vista(img),locales.mean(0),locales.std(0)]).astype(np.float32)\n\ndef extraer_ruta(ruta):\n    img=cv2.imread(str(ruta),cv2.IMREAD_COLOR)\n    return None if img is None else extraer(img)\n\n",encoding='utf-8')
-    (carpeta/'predictor.py').write_text("from pathlib import Path\nimport numpy as np\nimport cv2, joblib\nfrom scipy.spatial.distance import cdist\nfrom sklearn.preprocessing import normalize\nimport dbscan_features as core\n\ndef espacio(X,d,l2):\n    Z=np.ascontiguousarray(X[:,:d]); return normalize(Z) if l2 else Z\n\ndef evidencia(X,C,L,cy,tasas,eps,k=15):\n    # Vecinos núcleo más cercanos; bloques para limitar RAM.\n    k=min(k,len(C)); assert k>0\n    global_s=[]; local_s=[]; nearest=[]; grupos=[]\n    for i in range(0,len(X),128):\n        D=cdist(X[i:i+128],C,'sqeuclidean')\n        ids=np.argpartition(D,k-1,axis=1)[:,:k]\n        dist=np.take_along_axis(D,ids,axis=1)\n        orden=np.argsort(dist,axis=1); ids=np.take_along_axis(ids,orden,axis=1); dist=np.take_along_axis(dist,orden,axis=1)\n        g=L[ids[:,0]]; r=np.sqrt(dist[:,0])/eps\n        # Voto local suave de etiquetas de entrenamiento, no del test.\n        pesos=np.exp(-(dist-dist[:,0:1])/max(eps**2*.25,1e-12))\n        votos=(pesos*cy[ids]).sum(1)/pesos.sum(1)\n        global_s.append(tasas[g]); local_s.append(votos); nearest.append(r); grupos.append(g)\n    return tuple(np.concatenate(a) for a in (global_s,local_s,nearest,grupos))\n\ndef aplicar(ev,modo,radio):\n    global_s,local_s,r,g=ev\n    s=global_s.copy() if modo=='estricto' else (0.25*global_s+0.75*local_s)\n    s[r>radio]=np.nan\n    return s,np.where(r<=radio,g,-1)\n\nclass DBSCANDetector:\n    def __init__(self, directorio_modelo=None):\n        base=Path(directorio_modelo) if directorio_modelo else Path(__file__).resolve().parent\n        self.prep=joblib.load(base/'preprocesador.joblib')\n        self.modelos={}\n        for modo in ('estricto','hibrido'):\n            with np.load(base/f'modelo_{modo}.npz',allow_pickle=False) as f:\n                a={k:f[k] for k in f.files}\n            if str(a['version'])!=core.VERSION or str(a['version_db'])!='dbscan_v2' or str(a['modo'])!=modo:\n                raise ValueError('Modelo incompatible: '+modo)\n            self.modelos[modo]=a\n    def predecir(self,ruta_imagen):\n        img=cv2.imread(str(ruta_imagen),cv2.IMREAD_COLOR)\n        if img is None: raise ValueError('Imagen ilegible')\n        x=self.prep['pca'].transform(self.prep['scaler'].transform(core.extraer(img)[None,:])).astype(np.float32)\n        resultado={}\n        for modo,a in self.modelos.items():\n            Z=espacio(x,int(a['d']),bool(a['l2']))\n            ev=evidencia(Z,a['C'],a['L'],a['cy'],a['tasas'],float(a['eps']),int(a['k']))\n            s,g=aplicar(ev,modo,float(a['radio'])); u=float(a['umbral']); v=float(s[0]); r=float(ev[2][0])\n            resultado[modo]={'prediccion': 'INDETERMINADO' if not np.isfinite(v) else ('FAKE' if v>=u else 'REAL'), 'puntuacion_ia':v if np.isfinite(v) else None,'umbral':u,'cluster':int(g[0]),'distancia_eps':r,'fuera_de_eps':r>1}\n        return resultado\n\nif __name__=='__main__':\n    import argparse,json\n    parser=argparse.ArgumentParser(); parser.add_argument('imagen'); args=parser.parse_args()\n    print(json.dumps(DBSCANDetector().predecir(args.imagen),ensure_ascii=False,indent=2,allow_nan=False))\n",encoding='utf-8')
-    (carpeta/'README.md').write_text("# DBSCAN v2 — inferencia\nPython: usar la misma versión principal/secundaria de Colab indicada en entorno.json.\nInstalar: pip install -r requirements.txt\nEjecutar: python predictor.py imagen.jpg\nDesde Python: from predictor import DBSCANDetector; detector = DBSCANDetector(); detector.predecir('imagen.jpg')\nDevuelve ambos modos. La puntuación no es una probabilidad calibrada. INDETERMINADO significa fuera del radio aceptado. El modo híbrido incorpora voto supervisado de vecinos. No usar como prueba definitiva del origen de una imagen.\nCargar joblib únicamente de una fuente confiable. Los artefactos incluyen vectores núcleo y etiquetas derivados del entrenamiento: verificar permisos antes de compartirlos. No se incluyen imágenes originales ni se requiere el dataset para inferencia.\n",encoding='utf-8')
-    paquetes=['numpy','scipy','scikit-learn','joblib']
-    # OpenCV headless evita dependencias GUI en servidores.
+    carpeta = Path(tmp)
+    for nombre in artefactos:
+        shutil.copy2(CARPETA_RESPALDO / nombre, carpeta / nombre)
+    (carpeta / "dbscan_features.py").write_text(
+        "import cv2\nimport numpy as np\nfrom pathlib import Path\nimport joblib\n\nVERSION = 'multiescala_v2'\nSIZE = 256\nY, X = np.indices((SIZE, SIZE))\nRAD = np.minimum((np.hypot(Y-128, X-128)/np.hypot(128,128)*32).astype(int),31).ravel()\nRAD_N = np.maximum(np.bincount(RAD,minlength=32),1)\n\ndef resize(img):\n    return cv2.resize(img,(SIZE,SIZE), interpolation=cv2.INTER_AREA if max(img.shape[:2])>=SIZE else cv2.INTER_CUBIC)\n\ndef stats(a):\n    return np.array([a.mean(),a.std(),*np.percentile(a,[10,50,90,99])],dtype=np.float32)\n\ndef vista(img):\n    img=resize(img)\n    g=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY).astype(np.float32)/255\n    f=np.log1p(np.abs(np.fft.fftshift(np.fft.fft2(g)))).astype(np.float32)\n    radial=np.bincount(RAD,weights=f.ravel(),minlength=32)/RAD_N\n    radial2=np.bincount(RAD,weights=f.ravel()**2,minlength=32)/RAD_N\n    partes=[cv2.resize(f,(16,16),interpolation=cv2.INTER_AREA).ravel(),radial,np.sqrt(np.maximum(radial2-radial**2,0))]\n    for k in (3,5,7):\n        r=np.abs(g-cv2.GaussianBlur(g,(k,k),0))\n        partes.extend([cv2.resize(r,(8,8),interpolation=cv2.INTER_AREA).ravel(),stats(r)])\n    c=g[1:-1,1:-1]; lbp=np.zeros(c.shape,np.uint8)\n    for i,(dy,dx) in enumerate([(0,0),(0,1),(0,2),(1,2),(2,2),(2,1),(2,0),(1,0)]):\n        lbp |= ((g[dy:dy+c.shape[0],dx:dx+c.shape[1]]>=c).astype(np.uint8)<<i)\n    partes.append(np.bincount(lbp.ravel(),minlength=256)/lbp.size)\n    d=np.log1p(np.abs(cv2.dct(g)))\n    partes.append(cv2.resize(d,(16,16),interpolation=cv2.INTER_AREA).ravel())\n    hsv=cv2.cvtColor(img,cv2.COLOR_BGR2HSV).astype(np.float32)/np.array([179,255,255],np.float32)\n    partes.extend([stats(hsv[:,:,i]) for i in range(3)])\n    return np.concatenate(partes).astype(np.float32)\n\ndef extraer(img):\n    h,w=img.shape[:2]; lado=min(h,w,SIZE)\n    posiciones=[(0,0),(0,w-lado),(h-lado,0),(h-lado,w-lado),((h-lado)//2,(w-lado)//2)]\n    cache={}\n    for y,x in posiciones:\n        if (y,x) not in cache: cache[y,x]=vista(img[y:y+lado,x:x+lado])\n    locales=np.stack([cache[pos] for pos in posiciones])\n    return np.concatenate([vista(img),locales.mean(0),locales.std(0)]).astype(np.float32)\n\ndef extraer_ruta(ruta):\n    img=cv2.imread(str(ruta),cv2.IMREAD_COLOR)\n    return None if img is None else extraer(img)\n\n",
+        encoding="utf-8",
+    )
+    (carpeta / "predictor.py").write_text(
+        "from pathlib import Path\nimport numpy as np\nimport cv2, joblib\nfrom scipy.spatial.distance import cdist\nfrom sklearn.preprocessing import normalize\nimport dbscan_features as core\n\ndef espacio(X,d,l2):\n    Z=np.ascontiguousarray(X[:,:d]); return normalize(Z) if l2 else Z\n\ndef evidencia(X,C,L,cy,tasas,eps,k=15):\n    # Vecinos núcleo más cercanos; bloques para limitar RAM.\n    k=min(k,len(C)); assert k>0\n    global_s=[]; local_s=[]; nearest=[]; grupos=[]\n    for i in range(0,len(X),128):\n        D=cdist(X[i:i+128],C,'sqeuclidean')\n        ids=np.argpartition(D,k-1,axis=1)[:,:k]\n        dist=np.take_along_axis(D,ids,axis=1)\n        orden=np.argsort(dist,axis=1); ids=np.take_along_axis(ids,orden,axis=1); dist=np.take_along_axis(dist,orden,axis=1)\n        g=L[ids[:,0]]; r=np.sqrt(dist[:,0])/eps\n        # Voto local suave de etiquetas de entrenamiento, no del test.\n        pesos=np.exp(-(dist-dist[:,0:1])/max(eps**2*.25,1e-12))\n        votos=(pesos*cy[ids]).sum(1)/pesos.sum(1)\n        global_s.append(tasas[g]); local_s.append(votos); nearest.append(r); grupos.append(g)\n    return tuple(np.concatenate(a) for a in (global_s,local_s,nearest,grupos))\n\ndef aplicar(ev,modo,radio):\n    global_s,local_s,r,g=ev\n    s=global_s.copy() if modo=='estricto' else (0.25*global_s+0.75*local_s)\n    s[r>radio]=np.nan\n    return s,np.where(r<=radio,g,-1)\n\nclass DBSCANDetector:\n    def __init__(self, directorio_modelo=None):\n        base=Path(directorio_modelo) if directorio_modelo else Path(__file__).resolve().parent\n        self.prep=joblib.load(base/'preprocesador.joblib')\n        self.modelos={}\n        for modo in ('estricto','hibrido'):\n            with np.load(base/f'modelo_{modo}.npz',allow_pickle=False) as f:\n                a={k:f[k] for k in f.files}\n            if str(a['version'])!=core.VERSION or str(a['version_db'])!='dbscan_v2' or str(a['modo'])!=modo:\n                raise ValueError('Modelo incompatible: '+modo)\n            self.modelos[modo]=a\n    def predecir(self,ruta_imagen):\n        img=cv2.imread(str(ruta_imagen),cv2.IMREAD_COLOR)\n        if img is None: raise ValueError('Imagen ilegible')\n        x=self.prep['pca'].transform(self.prep['scaler'].transform(core.extraer(img)[None,:])).astype(np.float32)\n        resultado={}\n        for modo,a in self.modelos.items():\n            Z=espacio(x,int(a['d']),bool(a['l2']))\n            ev=evidencia(Z,a['C'],a['L'],a['cy'],a['tasas'],float(a['eps']),int(a['k']))\n            s,g=aplicar(ev,modo,float(a['radio'])); u=float(a['umbral']); v=float(s[0]); r=float(ev[2][0])\n            resultado[modo]={'prediccion': 'INDETERMINADO' if not np.isfinite(v) else ('FAKE' if v>=u else 'REAL'), 'puntuacion_ia':v if np.isfinite(v) else None,'umbral':u,'cluster':int(g[0]),'distancia_eps':r,'fuera_de_eps':r>1}\n        return resultado\n\nif __name__=='__main__':\n    import argparse,json\n    parser=argparse.ArgumentParser(); parser.add_argument('imagen'); args=parser.parse_args()\n    print(json.dumps(DBSCANDetector().predecir(args.imagen),ensure_ascii=False,indent=2,allow_nan=False))\n",
+        encoding="utf-8",
+    )
+    (carpeta / "README.md").write_text(
+        "# DBSCAN v2 — inferencia\nPython: usar la misma versión principal/secundaria de Colab indicada en entorno.json.\nInstalar: pip install -r requirements.txt\nEjecutar: python predictor.py imagen.jpg\nDesde Python: from predictor import DBSCANDetector; detector = DBSCANDetector(); detector.predecir('imagen.jpg')\nDevuelve ambos modos. La puntuación no es una probabilidad calibrada. INDETERMINADO significa fuera del radio aceptado. El modo híbrido incorpora voto supervisado de vecinos. No usar como prueba definitiva del origen de una imagen.\nCargar joblib únicamente de una fuente confiable. Los artefactos incluyen vectores núcleo y etiquetas derivados del entrenamiento: verificar permisos antes de compartirlos. No se incluyen imágenes originales ni se requiere el dataset para inferencia.\n",
+        encoding="utf-8",
+    )
+    paquetes = ["numpy", "scipy", "scikit-learn", "joblib"]
     import cv2
-    versiones={k:md.version(k) for k in paquetes}
-    for candidato in ('opencv-python-headless','opencv-python','opencv-contrib-python','opencv-contrib-python-headless'):
+
+    versiones = {k: md.version(k) for k in paquetes}
+    for candidato in (
+        "opencv-python-headless",
+        "opencv-python",
+        "opencv-contrib-python",
+        "opencv-contrib-python-headless",
+    ):
         try:
-            versiones['opencv-python-headless']=md.version(candidato); break
-        except md.PackageNotFoundError: pass
-    if 'opencv-python-headless' not in versiones: raise RuntimeError('No se pudo identificar versión OpenCV')
-    (carpeta/'requirements.txt').write_text('\n'.join(f'{k}=={v}' for k,v in versiones.items())+'\n')
-    (carpeta/'entorno.json').write_text(json.dumps({'python':sys.version,'dependencias':versiones},indent=2))
-    # Comprobar carga y ejecución con una imagen sintética, sin reentrenar.
+            versiones["opencv-python-headless"] = md.version(candidato)
+            break
+        except md.PackageNotFoundError:
+            pass
+    if "opencv-python-headless" not in versiones:
+        raise RuntimeError("No se pudo identificar versión OpenCV")
+    (carpeta / "requirements.txt").write_text(
+        "\n".join(f"{k}=={v}" for k, v in versiones.items()) + "\n"
+    )
+    (carpeta / "entorno.json").write_text(
+        json.dumps({"python": sys.version, "dependencias": versiones}, indent=2)
+    )
     import subprocess, numpy as np
-    prueba=carpeta/'prueba.png'; cv2.imwrite(str(prueba),np.zeros((256,256,3),np.uint8))
-    subprocess.run([sys.executable,str(carpeta/'predictor.py'),str(prueba)],check=True)
+
+    prueba = carpeta / "prueba.png"
+    cv2.imwrite(str(prueba), np.zeros((256, 256, 3), np.uint8))
+    subprocess.run(
+        [sys.executable, str(carpeta / "predictor.py"), str(prueba)], check=True
+    )
     prueba.unlink()
-    for nombre in ('metricas_estricto.json','metricas_hibrido.json'):
-        if (CARPETA_RESPALDO/nombre).exists(): shutil.copy2(CARPETA_RESPALDO/nombre,carpeta/nombre)
-    zip_path=Path('/content/dbscan_v2_deploy.zip')
-    with zipfile.ZipFile(zip_path,'w',zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(carpeta.iterdir()): z.write(f,f.name)
-    shutil.copy2(zip_path,CARPETA_RESPALDO/zip_path.name)
-print('Paquete guardado:',CARPETA_RESPALDO/zip_path.name)
+    for nombre in ("metricas_estricto.json", "metricas_hibrido.json"):
+        if (CARPETA_RESPALDO / nombre).exists():
+            shutil.copy2(CARPETA_RESPALDO / nombre, carpeta / nombre)
+    zip_path = Path("/content/dbscan_v2_deploy.zip")
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(carpeta.iterdir()):
+            z.write(f, f.name)
+    shutil.copy2(zip_path, CARPETA_RESPALDO / zip_path.name)
+print("Paquete guardado:", CARPETA_RESPALDO / zip_path.name)
 files.download(str(zip_path))
