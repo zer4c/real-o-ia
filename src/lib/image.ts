@@ -1,5 +1,4 @@
 export type PreparedImage = { rgb: Float32Array; preview: string; width: number; height: number; inputSize: number };
-/** Sample cell centers, composite transparency on white, and never crop. */
 export async function prepareImage(file: File, inputSize = 128): Promise<PreparedImage> {
   if (!Number.isInteger(inputSize) || inputSize < 1 || inputSize > 1024) throw new Error('Tamaño de entrada inválido.');
   if (!['image/jpeg','image/png','image/webp'].includes(file.type)) {

@@ -1,4 +1,3 @@
-/** Must match features() in notebooks/real_o_ia.ipynb, including float32 inputs. */
 export const FEATURE_VERSION = 'rgb-hist-gradient-laplacian-v1';
 export const INPUT_SIZE = 32;
 export type KMeansArtifact = {

@@ -9,7 +9,6 @@ def espacio(X,d,l2):
     Z=np.ascontiguousarray(X[:,:d]); return normalize(Z) if l2 else Z
 
 def evidencia(X,C,L,cy,tasas,eps,k=15):
-    # Vecinos núcleo más cercanos; bloques para limitar RAM.
     k=min(k,len(C)); assert k>0
     global_s=[]; local_s=[]; nearest=[]; grupos=[]
     for i in range(0,len(X),128):
@@ -18,7 +17,6 @@ def evidencia(X,C,L,cy,tasas,eps,k=15):
         dist=np.take_along_axis(D,ids,axis=1)
         orden=np.argsort(dist,axis=1); ids=np.take_along_axis(ids,orden,axis=1); dist=np.take_along_axis(dist,orden,axis=1)
         g=L[ids[:,0]]; r=np.sqrt(dist[:,0])/eps
-        # Voto local suave de etiquetas de entrenamiento, no del test.
         pesos=np.exp(-(dist-dist[:,0:1])/max(eps**2*.25,1e-12))
         votos=(pesos*cy[ids]).sum(1)/pesos.sum(1)
         global_s.append(tasas[g]); local_s.append(votos); nearest.append(r); grupos.append(g)

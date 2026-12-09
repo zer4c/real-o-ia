@@ -63,7 +63,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#101614' : '#fafafa');
-    try { localStorage.setItem('real-o-ia-theme', theme); } catch { /* Preference still applies for this session. */ }
+    try { localStorage.setItem('real-o-ia-theme', theme); } catch {}
   }, [theme]);
 
   useEffect(() => {

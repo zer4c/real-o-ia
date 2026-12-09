@@ -62,7 +62,6 @@ class CNNDetector:
             image = self.resize(Image.open(buffer).convert("RGB"))
 
         probabilities = self.model(self.tensor(image).unsqueeze(0)).softmax(dim=1)[0]
-        # ImageFolder sorts class names alphabetically: FAKE, REAL.
         index = int(probabilities.argmax())
         label = "INCIERTO" if float(probabilities[index]) < 0.65 else ("FAKE", "REAL")[index]
         with BytesIO() as buffer:

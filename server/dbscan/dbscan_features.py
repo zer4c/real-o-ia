@@ -38,7 +38,6 @@ def vista(img):
 def extraer(img):
     h,w=img.shape[:2]; lado=min(h,w,SIZE)
     posiciones=[(0,0),(0,w-lado),(h-lado,0),(h-lado,w-lado),((h-lado)//2,(w-lado)//2)]
-    # Evita recalcular recortes idénticos en imágenes pequeñas, conservando sus pesos.
     cache={}
     for y,x in posiciones:
         if (y,x) not in cache: cache[y,x]=vista(img[y:y+lado,x:x+lado])

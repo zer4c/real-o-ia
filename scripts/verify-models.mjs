@@ -1,4 +1,3 @@
-/** Compare Colab's exported parity input against actual browser-format weights. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -12,7 +11,6 @@ const size = parity.input_size ?? 32;
 assert.ok(Number.isInteger(size) && size > 0 && size <= 1024);
 assert.equal(parity.rgb.length, size * size * 3);
 const rgb = Float32Array.from(parity.rgb, v => v / 255);
-// Preserve a separate reference for the independent, unchanged CIFAKE model.
 const kmParity = 'features' in parity ? parity : await json('kmeans-parity.json');
 const km = validateKMeans(await json('kmeans.json'));
 const kmRGB = Float32Array.from(kmParity.rgb, v => v / 255);
